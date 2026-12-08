@@ -1,5 +1,5 @@
-import React, { useCallback, useRef, useState, useSyncExternalStore } from 'react';
-import { ScrollView, StatusBar, StyleSheet, View, RefreshControl, Linking } from 'react-native';
+import React, { useCallback, useMemo, useRef, useState, useSyncExternalStore } from 'react';
+import { ScrollView, StatusBar, StyleSheet, Text, View, RefreshControl, Linking } from 'react-native';
 import { stripHtml } from '../../utils/stripHtml';
 import { useFocusEffect, useNavigation } from '@react-navigation/native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -9,7 +9,7 @@ import { useAppDispatch } from '../../redux/hooks';
 import { fetchSlidersSlice } from '../../redux/HomeSlice';
 import { fetchIndustriesSlice } from '../../redux/IndustrySlice';
 import { fetchCategoriesSlice } from '../../redux/CategorySlice';
-import { clearProducts, fetchProductsSlice } from '../../redux/ProductSlice';
+import { fetchProductsSlice } from '../../redux/ProductSlice';
 import { selectCartItemCount } from '../cart/cartSelectors';
 import { selectWishlistCount } from '../wishlist/wishlistSelectors';
 import { CategoryItem, HomeBannerItem, HomeProduct } from './homeData';
@@ -28,10 +28,7 @@ import { invalidateRequests } from '../../api/requestCache';
 import { getLoadErrorMessage } from '../../utils/apiError';
 import { toProductCardData } from '../../utils/productCardData';
 import AdSlider from './components/AdSlider';
-import { ProductGridSkeleton } from '../../components/ui/ProductCardSkeleton';
 import BrandFooter from '../../components/ui/BrandFooter';
-
-const HOME_PRODUCTS_LIMIT = 8;
 
 export const HomeScreen: React.FC = () => {
   const navigation = useNavigation<any>();
@@ -48,8 +45,7 @@ export const HomeScreen: React.FC = () => {
   const [apiProducts, setApiProducts] = useState<ProductApi[]>([]);
   const [productsLoading, setProductsLoading] = useState(false);
   const [productsError, setProductsError] = useState<unknown>(null);
-  const [productsPagination, setProductsPagination] = useState<any>(null);
-  const [brochure, setbrochure] = useState<any>(null);
+  const [brochure, setBrochure] = useState('');
   const apiProductsRef = useRef(apiProducts);
   apiProductsRef.current = apiProducts;
   const apiCategoriesRef = useRef(apiCategories);
@@ -69,7 +65,10 @@ export const HomeScreen: React.FC = () => {
     () => selectWishlistCount(store.getState()),
   );
   const [isLoadingMoreProducts, setIsLoadingMoreProducts] = useState(false);
-  const [homeProductsPage, setHomeProductsPage] = useState(1);
+  const productsLoadingRef = useRef(false);
+  const productsPageRef = useRef(1);
+  const productsLastPageRef = useRef<number | null>(null);
+  const loadMoreProductsRef = useRef<() => void>(() => {});
 
   const fetchData = useCallback(
     async (options: {
@@ -95,16 +94,11 @@ export const HomeScreen: React.FC = () => {
             .unwrap()
             .then(payload => {
               const data: any = payload?.data ?? payload;
-              console.log('data :', data);
-              setbrochure(data?.sliders?.[0]?.second_button_pdf_url || '');
-              // const BROCHURE_PDF = data.slider[0].second_button_pdf_url;
-              setSliders(
-                Array.isArray(data) ? data : data?.sliders ?? [],
-              );
+              const list = Array.isArray(data) ? data : data?.sliders ?? [];
+              setBrochure(list?.[0]?.second_button_pdf_url || '');
+              setSliders(list);
             })
-            .catch(error => {
-              console.error('Failed to load home sliders:', error);
-            })
+            .catch(() => undefined)
             .finally(() => setSlidersLoading(false)),
         );
       }
@@ -117,10 +111,7 @@ export const HomeScreen: React.FC = () => {
             .unwrap()
             .then(payload => {
               const data: any = payload?.data ?? payload;
-              console.log('Industry data :', data);
-              setApiIndustries(
-                Array.isArray(data) ? data : data?.industries ?? [],
-              );
+              setApiIndustries(Array.isArray(data) ? data : data?.industries ?? []);
             })
             .catch(error => setIndustriesError(error))
             .finally(() => setIndustriesLoading(false)),
@@ -147,6 +138,7 @@ export const HomeScreen: React.FC = () => {
       }
 
       if (shouldFetchProducts) {
+        productsLoadingRef.current = true;
         setProductsLoading(true);
         setProductsError(null);
         requests.push(
@@ -159,17 +151,17 @@ export const HomeScreen: React.FC = () => {
                 : data?.products ?? data?.items ?? data?.data ?? [];
               const pagination = Array.isArray(data)
                 ? null
-                : data?.pagination ??
-                data?.meta?.pagination ??
-                data?.meta ??
-                null;
-              setApiProducts(current =>
-                page > 1 ? [...current, ...products] : products,
-              );
-              setProductsPagination(pagination);
+                : data?.pagination ?? data?.meta?.pagination ?? data?.meta ?? null;
+              setApiProducts(current => (page > 1 ? [...current, ...products] : products));
+              productsPageRef.current = page;
+              productsLastPageRef.current =
+                pagination?.last_page != null ? Number(pagination.last_page) : null;
             })
             .catch(error => setProductsError(error))
-            .finally(() => setProductsLoading(false)),
+            .finally(() => {
+              productsLoadingRef.current = false;
+              setProductsLoading(false);
+            }),
         );
       }
 
@@ -179,139 +171,137 @@ export const HomeScreen: React.FC = () => {
   );
 
   const handleHomeRefresh = useCallback(async () => {
-    setHomeProductsPage(1);
+    productsPageRef.current = 1;
+    productsLastPageRef.current = null;
     invalidateRequests();
-    dispatch(clearProducts());
     setApiProducts([]);
-    await fetchData();
-  }, [dispatch, fetchData]);
+    await fetchData({ page: 1 });
+  }, [fetchData]);
 
   const { refreshing, onRefresh } = useRefresh(handleHomeRefresh);
 
   const retryIndustries = useCallback(() => {
-    fetchData({
-      sliders: false,
-      industries: true,
-      categories: false,
-      products: false,
-    });
+    fetchData({ sliders: false, industries: true, categories: false, products: false });
   }, [fetchData]);
 
   const retryCategories = useCallback(() => {
-    fetchData({
-      sliders: false,
-      industries: false,
-      categories: true,
-      products: false,
-    });
+    fetchData({ sliders: false, industries: false, categories: true, products: false });
   }, [fetchData]);
 
   const retryProducts = useCallback(() => {
-    setHomeProductsPage(1);
-    dispatch(clearProducts());
+    productsPageRef.current = 1;
+    productsLastPageRef.current = null;
     setApiProducts([]);
-    fetchData({
-      sliders: false,
-      industries: false,
-      categories: false,
-      products: true,
-    });
-  }, [dispatch, fetchData]);
+    fetchData({ sliders: false, industries: false, categories: false, products: true, page: 1 });
+  }, [fetchData]);
 
-  const industriesErrorMessage = getLoadErrorMessage(
-    industriesError,
-    'industries',
-  );
-  const categoriesErrorMessage = getLoadErrorMessage(
-    categoriesError,
-    'categories',
-  );
+  const industriesErrorMessage = getLoadErrorMessage(industriesError, 'industries');
+  const categoriesErrorMessage = getLoadErrorMessage(categoriesError, 'categories');
   const productsErrorMessage = getLoadErrorMessage(productsError, 'products');
 
   useFocusEffect(
     useCallback(() => {
-      const currentSliders = slidersRef.current;
-      const currentIndustries = apiIndustriesRef.current;
-      const currentCategories = apiCategoriesRef.current;
-      const currentProducts = apiProductsRef.current;
       fetchData({
-        sliders: !(currentSliders && currentSliders.length),
-        industries: !(currentIndustries && currentIndustries.length),
-        categories: !(currentCategories && currentCategories.length),
-        products: !(currentProducts && currentProducts.length),
+        sliders: slidersRef.current.length === 0,
+        industries: apiIndustriesRef.current.length === 0,
+        categories: apiCategoriesRef.current.length === 0,
+        products: apiProductsRef.current.length === 0,
         page: 1,
       });
-      if (!(currentProducts && currentProducts.length)) {
-        dispatch(clearProducts());
-        setHomeProductsPage(1);
-      }
-    }, [dispatch, fetchData]),
+    }, [fetchData]),
   );
 
 
-  const homeIndustries = (apiIndustries ?? [])
-    .map(industry => ({
-      id: String(industry.id),
-      name: industry.title ?? '',
-      image: industry.image_url ?? '',
-      brochure_url: industry.brochure_url ?? '',
-    }))
-    .filter(industry => Boolean(industry.image && industry.image.trim()));
+  const homeIndustries = useMemo(
+    () =>
+      (apiIndustries ?? [])
+        .map(industry => ({
+          id: String(industry.id),
+          name: industry.title ?? '',
+          image: industry.image_url ?? '',
+          brochure_url: industry.brochure_url ?? '',
+        }))
+        .filter(industry => Boolean(industry.image && industry.image.trim())),
+    [apiIndustries],
+  );
 
-  const homeCategories: CategoryItem[] = (apiCategories ?? [])
-    .map(category => ({
-      id: String(category.id),
-      name: category.title ?? category.name ?? '',
-      image: category.icon_url ?? category.image_url ?? category.image ?? '',
-      industryId:
-        category.industry_id != null
-          ? String(category.industry_id)
-          : category.industryId != null
-            ? String(category.industryId)
-            : undefined,
-    }))
-    .filter(category => Boolean(category.image && category.image.trim()));
+  const homeCategories: CategoryItem[] = useMemo(
+    () =>
+      (apiCategories ?? [])
+        .map(category => ({
+          id: String(category.id),
+          name: category.title ?? category.name ?? '',
+          image: category.icon_url ?? category.image_url ?? category.image ?? '',
+          industryId:
+            category.industry_id != null
+              ? String(category.industry_id)
+              : category.industryId != null
+                ? String(category.industryId)
+                : undefined,
+        }))
+        .filter(category => Boolean(category.image && category.image.trim())),
+    [apiCategories],
+  );
 
-  const openProduct = (product: HomeProduct) => {
-    navigation.navigate('ProductDetails', { productId: product.id });
-  };
+  const openProduct = useCallback(
+    (product: HomeProduct) => {
+      navigation.navigate('ProductDetails', { productId: product.id });
+    },
+    [navigation],
+  );
 
-  const openAllProducts = () => {
+  const openAllProducts = useCallback(() => {
     navigation.getParent()?.navigate('Products', {
       screen: 'Products',
       params: { title: 'Products' },
     });
-  };
+  }, [navigation]);
 
-  const openCategory = (category: CategoryItem) => {
-    navigation.navigate('SubCategories', {
-      categoryId: category.id,
-      categoryName: category.name,
-      industryId: category.industryId,
-    });
-  };
-
-
-
-  const sliderBanners: HomeBannerItem[] = (sliders ?? []).map(
-    (slider: any, index: number) => ({
-      id: String(slider?.id ?? `slider-${index}`),
-      tagline: slider?.tag_line ?? '',
-      title: slider?.title ?? '',
-      description: stripHtml(slider?.description ?? ''),
-      image: slider?.image_url ?? '',
-      primaryLabel: slider?.button || undefined,
-      secondaryLabel: 'Download Brochure',
-      pdfUrl: brochure,
-      navigationLink: brochure,
-    }),
+  const openCategory = useCallback(
+    (category: CategoryItem) => {
+      navigation.navigate('SubCategories', {
+        categoryId: category.id,
+        categoryName: category.name,
+        industryId: category.industryId,
+      });
+    },
+    [navigation],
   );
 
-  const banners = sliderBanners.length > 0 ? sliderBanners : [];
-  console.log('banners :', banners);
-  const homeProducts = (apiProducts ?? []).map((product: any, index: number) =>
-    toProductCardData(product, index),
+  const banners = useMemo<HomeBannerItem[]>(
+    () =>
+      (sliders ?? []).map((slider: any, index: number) => ({
+        id: String(slider?.id ?? `slider-${index}`),
+        tagline: slider?.tag_line ?? '',
+        title: slider?.title ?? '',
+        description: stripHtml(slider?.description ?? ''),
+        image: slider?.image_url ?? '',
+        primaryLabel: slider?.button || undefined,
+        secondaryLabel: 'Download Brochure',
+        pdfUrl: brochure,
+        navigationLink: brochure,
+      })),
+    [sliders, brochure],
   );
+
+  const homeProducts = useMemo(
+    () => (apiProducts ?? []).map((product: any, index: number) => toProductCardData(product, index)),
+    [apiProducts],
+  );
+
+  const loadMoreProducts = useCallback(() => {
+    const lastPage = productsLastPageRef.current;
+    const nextPage = productsPageRef.current + 1;
+    if (productsLoadingRef.current) return;
+    if (lastPage != null && nextPage > lastPage) return;
+
+    setIsLoadingMoreProducts(true);
+    fetchData({ sliders: false, industries: false, categories: false, products: true, page: nextPage }).finally(
+      () => setIsLoadingMoreProducts(false),
+    );
+  }, [fetchData]);
+
+  loadMoreProductsRef.current = loadMoreProducts;
 
 
   return (
@@ -334,34 +324,12 @@ export const HomeScreen: React.FC = () => {
         }
         onScroll={({ nativeEvent }) => {
           const paddingToBottom = scale(400);
-          if (
-            !isLoadingMoreProducts &&
-            !productsLoading &&
-            productsPagination?.last_page &&
-            homeProductsPage < productsPagination.last_page &&
-            // The grid shows only HOME_PRODUCTS_LIMIT; load more just to fill it.
-            homeProducts.filter(p => Number((p as any).price) > 0).length <
-              HOME_PRODUCTS_LIMIT
-          ) {
-            const offsetY = nativeEvent.contentOffset.y;
-            const layoutHeight = nativeEvent.layoutMeasurement.height;
-            const contentHeight = nativeEvent.contentSize.height;
-            if (offsetY + layoutHeight + paddingToBottom >= contentHeight) {
-              const nextPage = homeProductsPage + 1;
-              setIsLoadingMoreProducts(true);
-              setHomeProductsPage(nextPage);
-              fetchData({
-                sliders: false,
-                industries: false,
-                categories: false,
-                products: true,
-                page: nextPage,
-              })
-                .finally(() => setIsLoadingMoreProducts(false));
-            }
+          const { contentOffset, layoutMeasurement, contentSize } = nativeEvent;
+          if (contentOffset.y + layoutMeasurement.height + paddingToBottom >= contentSize.height) {
+            loadMoreProductsRef.current();
           }
         }}
-        scrollEventThrottle={400}
+        scrollEventThrottle={200}
         showsVerticalScrollIndicator={false}
         contentContainerStyle={[
           styles.scrollContent,
@@ -460,12 +428,12 @@ export const HomeScreen: React.FC = () => {
             errorMessage={productsErrorMessage}
             onRetry={retryProducts}
             onSeeAll={() => openAllProducts()}
-            limit={HOME_PRODUCTS_LIMIT}
+     
             onPress={openProduct}
           />
-          {isLoadingMoreProducts || (productsLoading && homeProductsPage > 1) ? (
+          {isLoadingMoreProducts ? (
             <View style={styles.loadMoreWrap}>
-              <ProductGridSkeleton count={2} />
+              <Text style={styles.loadMoreText}>Loading more products...</Text>
             </View>
           ) : null}
         </View>
@@ -496,6 +464,10 @@ const styles = StyleSheet.create({
     marginTop: scale(12),
     alignItems: 'center',
     justifyContent: 'center',
+  },
+  loadMoreText: {
+    color: colors.textSecondary,
+    fontSize: scale(12),
   },
 });
 

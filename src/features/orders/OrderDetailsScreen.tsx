@@ -870,18 +870,18 @@ const styles = StyleSheet.create({
     flex: 1,
   },
   itemName: {
-    fontSize: scale(13),
-    fontWeight: '700',
+    fontSize: scale(12),
+    fontWeight: '600',
     color: '#0F172A',
   },
   itemMeta: {
-    fontSize: scale(11),
+    fontSize: scale(10),
     color: '#64748B',
     marginTop: scale(3),
   },
   itemTotal: {
-    fontSize: scale(13.5),
-    fontWeight: '800',
+    fontSize: scale(12.5),
+    fontWeight: '700',
     color: '#0F172A',
   },
   emptyItemsText: {

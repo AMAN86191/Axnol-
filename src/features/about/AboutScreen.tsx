@@ -268,8 +268,8 @@ const CONTACT_ROWS: ContactRowProps[] = [
   {
     icon: Phone,
     label: 'Phone',
-    value: '+91 94390 98999',
-    onPress: () => Linking.openURL('tel:+919439098999').catch(() => {}),
+    value: '009194390989999',
+    onPress: () => Linking.openURL('tel:00919439098999').catch(() => {}),
   },
   {
     icon: Mail,

@@ -453,8 +453,8 @@ const styles = StyleSheet.create({
     letterSpacing: 0.3,
   },
   productName: {
-    fontSize: scale(12.5),
-    fontWeight: '700',
+    fontSize: scale(12),
+    fontWeight: '600',
     color: '#0F172A',
     marginTop: scale(2),
   },
@@ -478,13 +478,13 @@ const styles = StyleSheet.create({
     borderRadius: radius.pill,
   },
   statusDot: {
-    width: scale(6),
-    height: scale(6),
+    width: scale(5),
+    height: scale(5),
     borderRadius: scale(3),
   },
   statusText: {
-    fontSize: scale(10.5),
-    fontWeight: '800',
+    fontSize: scale(10),
+    fontWeight: '700',
   },
   paymentText: {
     fontSize: scale(9.5),
@@ -521,8 +521,8 @@ const styles = StyleSheet.create({
     color: '#94A3B8',
   },
   amountValue: {
-    fontSize: scale(14),
-    fontWeight: '800',
+    fontSize: scale(13),
+    fontWeight: '700',
     color: '#0F172A',
     letterSpacing: -0.2,
   },
