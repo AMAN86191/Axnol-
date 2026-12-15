@@ -1,7 +1,8 @@
-import React, {useEffect} from 'react';
+﻿import React, {useEffect} from 'react';
 import {AppState} from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import notifee, {EventType} from '@notifee/react-native';
+import {getMessaging, onMessage} from '@react-native-firebase/messaging';
 import {GestureHandlerRootView} from 'react-native-gesture-handler';
 import {SafeAreaProvider} from 'react-native-safe-area-context';
 import {Provider} from 'react-redux';
@@ -12,11 +13,24 @@ import {AddNotificationProvider} from './src/components/ui/AddNotificationProvid
 import {NotificationProvider} from './src/components/ui/NotificationProvider';
 // import NetworkBanner from './src/components/ui/NetworkBanner';
 import {openInvoice} from './src/utils/invoiceGenerator';
+import {
+  displayRemoteNotification,
+  ensureNotificationChannel,
+  subscribeToFcmTokenRefresh,
+} from './src/utils/notificationService';
 
 const PENDING_INVOICE_KEY = 'pendingInvoicePath';
+const messagingInstance = getMessaging();
 
 const App = () => {
   useEffect(() => {
+    ensureNotificationChannel();
+    const unsubscribeMessage = onMessage(messagingInstance, async remoteMessage => {
+      console.log('[FCM] Foreground message:', remoteMessage?.messageId);
+      await displayRemoteNotification(remoteMessage);
+    });
+    const unsubscribeTokenRefresh = subscribeToFcmTokenRefresh();
+
     let openingPath = '';
 
     const openPath = async (path: string) => {
@@ -73,6 +87,8 @@ const App = () => {
     });
 
     return () => {
+      unsubscribeMessage();
+      unsubscribeTokenRefresh();
       unsubscribe();
       appStateSubscription.remove();
     };

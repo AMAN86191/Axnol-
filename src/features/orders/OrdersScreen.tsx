@@ -55,7 +55,7 @@ export const OrdersScreen: React.FC = () => {
   const orders = useAppSelector(state => state.order.orders);
   const loading = useAppSelector(state => state.order.ordersLoading);
   const error = useAppSelector(state => state.order.ordersError);
-
+console.log(orders)
   const [selectedFilter, setSelectedFilter] = useState(ALL_FILTER);
 
   const fetchOrders = useCallback(

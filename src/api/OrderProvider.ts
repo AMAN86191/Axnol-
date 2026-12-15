@@ -271,6 +271,7 @@ export const getOrders = async (force = false): Promise<OrderRecord[]> => {
       force,
       request: async () => {
         const response = await api.get('/orders');
+        console.log('response get order api', response);
         return findOrderList(response.data).map(normalizeOrder);
       },
     });
