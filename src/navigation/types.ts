@@ -125,6 +125,7 @@ export type OrdersStackParamList = {
 export type ProfileStackParamList = {
   ProfileMain: undefined;
   EditProfile: undefined;
+  ChangePassword: undefined;
   ForgotPassword: ForgotPasswordParams;
   PricingRequests: undefined;
   ContactUs: undefined;
@@ -149,6 +150,7 @@ export type MainStackParamList = {
 
 export type RootStackParamList = {
   Auth: NavigatorScreenParams<AuthStackParamList>;
+  CompleteProfile: undefined;
   Main: NavigatorScreenParams<MainStackParamList>;
 };
 

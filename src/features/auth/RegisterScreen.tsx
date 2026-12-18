@@ -460,6 +460,7 @@ export const RegisterScreen: React.FC = () => {
                       onChangeText={onChange}
                       error={error?.message}
                       keyboardType="phone-pad"
+                      maxLength={10}
                       leftComponent={
                         <View style={styles.phonePrefixWrap}>
                           <Phone size={scale(17)} color="#94A3B8" />

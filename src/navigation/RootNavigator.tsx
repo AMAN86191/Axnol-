@@ -8,6 +8,8 @@ import {useAppDispatch, useAppSelector} from '../redux/hooks';
 import {setAuth} from '../redux/AuthSlice';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import {SplashScreenView} from '../features/auth/SplashScreen';
+import CompleteProfileScreen from '../features/profile/CompleteProfileScreen';
+import {getProfile} from '../api/AuthProvider';
 import {useCart} from '../features/cart/useCart';
 import {setCartItems} from '../features/cart/cartSlice';
 import {useWishlist} from '../features/wishlist/useWishlist';
@@ -23,18 +25,19 @@ export const RootNavigator: React.FC = () => {
   const {fetchWishlist} = useWishlist();
 
   const ready = Boolean(token && user?.status === 'active');
+  const needsProfileCompletion = ready && user?.profile_completed === false;
 
   const [restoring, setRestoring] = useState(true);
 
   useEffect(() => {
-    if (ready) {
+    if (ready && !needsProfileCompletion) {
       fetchCart();
       fetchWishlist();
     } else {
       dispatch(setCartItems([]));
       dispatch(clearWishlist());
     }
-  }, [dispatch, fetchCart, fetchWishlist, ready]);
+  }, [dispatch, fetchCart, fetchWishlist, ready, needsProfileCompletion]);
 
   useEffect(() => {
     const hydrate = async () => {
@@ -42,9 +45,21 @@ export const RootNavigator: React.FC = () => {
         const storedToken = await AsyncStorage.getItem('axnol_token');
         const storedUser = await AsyncStorage.getItem('axnol_user');
         if (storedToken && storedUser) {
-          dispatch(
-            setAuth({token: storedToken, user: JSON.parse(storedUser)}),
-          );
+          const parsedUser = JSON.parse(storedUser);
+          dispatch(setAuth({token: storedToken, user: parsedUser}));
+          if (parsedUser?.status === 'active' && parsedUser?.profile_completed === false) {
+            try {
+              const res = await getProfile();
+              const data = res?.data ?? res;
+              const freshUser = data?.user ?? data;
+              if (freshUser) {
+                await AsyncStorage.setItem('axnol_user', JSON.stringify(freshUser));
+                dispatch(setAuth({token: storedToken, user: freshUser}));
+              }
+            } catch {
+              // keep stored user
+            }
+          }
         }
       } catch {
         // ignore
@@ -63,7 +78,9 @@ export const RootNavigator: React.FC = () => {
   return (
     <NavigationContainer ref={navigationRef}>
       <Stack.Navigator screenOptions={{headerShown: false}}>
-        {ready ? (
+        {needsProfileCompletion ? (
+          <Stack.Screen name="CompleteProfile" component={CompleteProfileScreen} />
+        ) : ready ? (
           <Stack.Screen name="Main" component={MainStack} />
         ) : (
           <Stack.Screen name="Auth" component={AuthStack} />

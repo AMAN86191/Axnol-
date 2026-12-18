@@ -78,14 +78,39 @@ export const getProfile = async () => {
 export const updateProfile = async (payload: any) => {
   try {
     const isFormData = payload instanceof FormData;
+    // PHP cannot read multipart bodies on PUT; use POST + _method=PUT for FormData.
+    if (isFormData) {
+      const parts = (payload as any)?._parts as any[] | undefined;
+      if (!parts?.some(p => p?.[0] === '_method')) {
+        payload.append('_method', 'PUT');
+      }
+      const response = await api.post('/profile', payload, {
+        headers: {'Content-Type': 'multipart/form-data'},
+      });
+      return response.data;
+    }
     const response = await api.put('/profile', payload, {
-      headers: isFormData
-        ? {'Content-Type': 'multipart/form-data'}
-        : {'Content-Type': 'application/json'},
+      headers: {'Content-Type': 'application/json'},
     });
     return response.data;
   } catch (error: any) {
-    const data = error.response?.data ?? { message: error.message };
+    const data = error.response?.data ?? {message: error.message};
+    throw data;
+  }
+};
+
+export const updateProfileTransport = async (payload: {
+  transport_type: 'axnol' | 'own';
+  transporter_name?: string;
+  transporter_phone?: string;
+  transporter_gstin?: string;
+  transport_notes?: string;
+}) => {
+  try {
+    const response = await api.put('/profile/transport', payload);
+    return response.data;
+  } catch (error: any) {
+    const data = error.response?.data ?? {message: error.message};
     throw data;
   }
 };
