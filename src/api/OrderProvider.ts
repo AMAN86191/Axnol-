@@ -74,6 +74,14 @@ export interface OrderItemRecord {
 export interface OrderRecord {
   id: string;
   orderNumber: string;
+  invoicePdfUrl?: string;
+  invoice_pdf_url?: string;
+  canRespond: boolean;
+  source?: string;
+  dealerResponse?: string | null;
+  dealerRemark?: string | null;
+  respondedAt?: string | null;
+  country?: string;
   status: string;
   paymentStatus: string;
   subtotal: number;
@@ -210,6 +218,20 @@ const normalizeOrder = (raw: any): OrderRecord => {
         raw?.order_no,
       orderId ? `#${orderId}` : 'Order',
     ),
+    invoicePdfUrl: toText(
+      raw?.invoice_pdf_url ?? raw?.invoicePdfUrl ?? raw?.invoice_url,
+      '',
+    ),
+    invoice_pdf_url: toText(
+      raw?.invoice_pdf_url ?? raw?.invoicePdfUrl ?? raw?.invoice_url,
+      '',
+    ),
+    canRespond: Boolean(raw?.can_respond ?? raw?.canRespond),
+    source: toText(raw?.source, ''),
+    dealerResponse: raw?.dealer_response ?? raw?.dealerResponse ?? null,
+    dealerRemark: raw?.dealer_remark ?? raw?.dealerRemark ?? null,
+    respondedAt: raw?.responded_at ?? raw?.respondedAt ?? null,
+    country: toText(raw?.country, ''),
     status: toText(raw?.status, 'pending'),
     paymentStatus: toText(
       raw?.payment_status ?? raw?.paymentStatus ?? raw?.payment,
@@ -329,3 +351,48 @@ export const confirmOrder = async (
     throw data;
   }
 };
+
+export const respondToOrder = async (
+  orderId: string | number,
+  payload: {response: 'accepted' | 'rejected'; remark?: string},
+): Promise<{order?: OrderRecord; message?: string; status?: boolean}> => {
+  try {
+    const response = await api.post(`/orders/${orderId}/respond`, payload);
+    console.log('[Order API] POST /orders/respond response:', response.data);
+    invalidateRequests('/orders');
+    invalidateRequests(`/orders/${orderId}`);
+    const data = response.data?.data ?? response.data;
+    const raw = data?.order ?? data?.data?.order ?? data?.data ?? data;
+    return {
+      status: response.data?.status,
+      message: response.data?.message,
+      order: raw && typeof raw === 'object' ? normalizeOrder(raw) : undefined,
+    };
+  } catch (error: any) {
+    const data = error.response?.data ?? {message: error.message};
+    throw data;
+  }
+};
+
+export const sendOrderToAdmin = async (
+  orderId: string | number,
+  payload: {remark?: string},
+): Promise<{message?: string; status?: boolean}> => {
+  try {
+    console.log('[Order API] Sending order to admin:', orderId, payload);
+    const response = await api.post(`/orders/${orderId}/send-to-admin`, payload);
+    console.log('[Order API] POST /orders/send-to-admin response:', response.data);
+    invalidateRequests('/orders');
+    invalidateRequests(`/orders/${orderId}`);
+    return {
+      status: response.data?.status,
+      message: response.data?.message,
+    };
+  } catch (error: any) {
+    const data = error.response?.data ?? {message: error.message};
+    throw data;
+  }
+};
+
+export const getOrderInvoiceUrl = (orderId: string | number): string =>
+  `/orders/${orderId}/invoice`;

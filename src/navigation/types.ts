@@ -119,6 +119,7 @@ export type CatalogueStackParamList = {
 export type OrdersStackParamList = {
   OrdersList: undefined;
   OrderDetails: {orderId: string};
+  InvoicePreview: {url: string; title?: string};
 };
 
 export type ProfileStackParamList = {

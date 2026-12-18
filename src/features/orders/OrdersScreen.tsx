@@ -45,7 +45,7 @@ const STATUS_FILTERS = [
   { key: 'placed', label: 'Placed' },
   { key: 'shipped', label: 'Shipped' },
   { key: 'delivered', label: 'Delivered' },
-  // { key: 'cancelled', label: 'Cancelled' },
+  { key: 'cancelled', label: 'Cancelled' },
 ];
 
 export const OrdersScreen: React.FC = () => {
@@ -55,7 +55,7 @@ export const OrdersScreen: React.FC = () => {
   const orders = useAppSelector(state => state.order.orders);
   const loading = useAppSelector(state => state.order.ordersLoading);
   const error = useAppSelector(state => state.order.ordersError);
-console.log(orders)
+  console.log(orders)
   const [selectedFilter, setSelectedFilter] = useState(ALL_FILTER);
 
   const fetchOrders = useCallback(
@@ -92,7 +92,22 @@ console.log(orders)
         ? orders
         : orders.filter(order => statusKey(order.status) === selectedFilter);
 
-    return [...list].sort((a, b) => {
+    return [...list]
+      .filter(order => !order.canRespond)
+      .sort((a, b) => {
+        const ta = new Date(a.createdAt ?? 0).getTime();
+        const tb = new Date(b.createdAt ?? 0).getTime();
+        return tb - ta;
+      });
+  }, [orders, selectedFilter]);
+
+  const proformaOrders = useMemo(() => {
+    const list = orders.filter(order => order.canRespond);
+    const filtered =
+      selectedFilter === ALL_FILTER
+        ? list
+        : list.filter(order => statusKey(order.status) === selectedFilter);
+    return [...filtered].sort((a, b) => {
       const ta = new Date(a.createdAt ?? 0).getTime();
       const tb = new Date(b.createdAt ?? 0).getTime();
       return tb - ta;
@@ -192,6 +207,63 @@ console.log(orders)
                     images={PRODUCT_HERO_IMAGES}
                   />
                 </View>
+                {proformaOrders.length > 0 ? (
+                  <View style={styles.proformaSection}>
+                    <View style={styles.listMeta}>
+                      <Text style={styles.listMetaTitle}>Proforma Orders</Text>
+                      <Text style={styles.listMetaCount}>
+                        {proformaOrders.length}{' '}
+                        {proformaOrders.length === 1 ? 'order' : 'orders'}
+                      </Text>
+                    </View>
+                    {proformaOrders.map(item => {
+                      const badge = getStatusBadgeStyle(item.status);
+                      return (
+                        <TouchableOpacity
+                          key={`proforma-${item.id}`}
+                          style={styles.proformaCard}
+                          activeOpacity={0.85}
+                          onPress={() =>
+                            navigation.navigate('OrderDetails', {
+                              orderId: String(item.id),
+                            })
+                          }>
+                          <View style={styles.proformaIcon}>
+                            <Image
+                              source={{ uri: getOrderImage(item) }}
+                              style={styles.proformaImage}
+                              resizeMode="contain"
+                            />
+                          </View>
+                          <View style={styles.proformaContent}>
+                            <View style={styles.proformaTopRow}>
+                              <Text style={styles.proformaTitle}>{item.orderNumber}</Text>
+                              <View style={[styles.proformaBadge, { backgroundColor: badge.bg }]}>
+                                <Text style={[styles.proformaBadgeText, { color: badge.text }]}>
+                                  {formatStatusLabel(item.status)}
+                                </Text>
+                              </View>
+                            </View>
+                            <Text style={styles.proformaOrderNo} numberOfLines={1}>
+                              {getOrderProductLabel(item)}
+                            </Text>
+                            <Text style={styles.proformaMeta}>
+                              {formatOrderDate(item.createdAt)} {'  •  '}
+                              {getOrderQty(item)} {getOrderQty(item) === 1 ? 'unit' : 'units'}
+                              {'  •  '}
+                              {formatPrice(item.totalAmount)}
+                            </Text>
+                          </View>
+                          <ChevronRight
+                            size={scale(18)}
+                            color="#94A3B8"
+                            strokeWidth={2.3}
+                          />
+                        </TouchableOpacity>
+                      );
+                    })}
+                  </View>
+                ) : null}
                 {filteredOrders.length > 0 ? (
                   <View style={styles.listMeta}>
                     <Text style={styles.listMetaTitle}>Recent Orders</Text>
@@ -415,6 +487,70 @@ const styles = StyleSheet.create({
     fontWeight: '600',
     color: '#94A3B8',
   },
+  proformaSection: {
+    gap: spacing.sm,
+    marginBottom: spacing.md,
+  },
+  proformaCard: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: '#EFF6FF',
+    borderRadius: radius.xl,
+    borderWidth: 1,
+    borderColor: '#BFDBFE',
+    paddingHorizontal: spacing.md,
+    paddingVertical: spacing.md,
+  },
+  proformaIcon: {
+    width: scale(42),
+    height: scale(42),
+    borderRadius: radius.md,
+    backgroundColor: '#FFFFFF',
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginRight: spacing.md,
+    overflow: 'hidden',
+  },
+  proformaImage: {
+    width: '85%',
+    height: '85%',
+  },
+  proformaContent: {
+    flex: 1,
+  },
+  proformaTopRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: scale(8),
+  },
+  proformaTitle: {
+    fontSize: scale(10),
+    fontWeight: '700',
+    color: '#94A3B8',
+    letterSpacing: 0.3,
+  },
+  proformaBadge: {
+    paddingHorizontal: scale(8),
+    paddingVertical: scale(3),
+    borderRadius: radius.pill,
+  },
+  proformaBadgeText: {
+    fontSize: scale(9),
+    fontWeight: '700',
+  },
+  proformaOrderNo: {
+    fontSize: scale(11.5),
+    fontWeight: '600',
+    color: '#0F172A',
+    marginTop: scale(2),
+  },
+  proformaMeta: {
+    fontSize: scale(11),
+    fontWeight: '600',
+    color: '#475569',
+    marginTop: scale(4),
+  },
   orderCard: {
     backgroundColor: '#FFFFFF',
     borderRadius: radius.xl,
@@ -473,18 +609,19 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: scale(5),
-    paddingHorizontal: spacing.sm,
-    paddingVertical: scale(5),
+    paddingHorizontal: scale(7),
+    paddingVertical: scale(4),
     borderRadius: radius.pill,
   },
   statusDot: {
-    width: scale(5),
-    height: scale(5),
+    width: scale(4),
+    height: scale(4),
     borderRadius: scale(3),
   },
   statusText: {
-    fontSize: scale(10),
+    fontSize: scale(9.5),
     fontWeight: '700',
+   
   },
   paymentText: {
     fontSize: scale(9.5),

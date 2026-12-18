@@ -11,15 +11,13 @@ import RootNavigator from './src/navigation/RootNavigator';
 import {ToastProvider, toast} from './src/components/ui/ToastProvider';
 import {AddNotificationProvider} from './src/components/ui/AddNotificationProvider';
 import {NotificationProvider} from './src/components/ui/NotificationProvider';
-// import NetworkBanner from './src/components/ui/NetworkBanner';
-import {openInvoice} from './src/utils/invoiceGenerator';
 import {
   displayRemoteNotification,
   ensureNotificationChannel,
   subscribeToFcmTokenRefresh,
 } from './src/utils/notificationService';
+import {PENDING_INVOICE_KEY, openInvoiceFile} from './src/utils/invoiceFile';
 
-const PENDING_INVOICE_KEY = 'pendingInvoicePath';
 const messagingInstance = getMessaging();
 
 const App = () => {
@@ -34,18 +32,19 @@ const App = () => {
     let openingPath = '';
 
     const openPath = async (path: string) => {
-      if (openingPath === path) {
+      if (!path || openingPath === path) {
         return;
       }
       openingPath = path;
       try {
-        await openInvoice(path);
+        await openInvoiceFile(path);
       } catch (error: any) {
-        openingPath = '';
         toast.error(
           'Unable to open invoice',
-          error?.message || 'Please install a PDF viewer and try again.',
+          error?.message || 'Could not open the downloaded invoice.',
         );
+      } finally {
+        openingPath = '';
       }
     };
 
@@ -53,7 +52,7 @@ const App = () => {
       const path = await AsyncStorage.getItem(PENDING_INVOICE_KEY);
       if (path) {
         await AsyncStorage.removeItem(PENDING_INVOICE_KEY);
-        await openPath(path);
+        await openPath(String(path));
       }
     };
 
@@ -70,7 +69,7 @@ const App = () => {
 
     handleNotificationPress();
 
-    const unsubscribe = notifee.onForegroundEvent(({type, detail}) => {
+    const unsubscribeForeground = notifee.onForegroundEvent(({type, detail}) => {
       if (type === EventType.PRESS || type === EventType.ACTION_PRESS) {
         const path = detail.notification?.data?.invoicePath;
         if (path) {
@@ -89,7 +88,7 @@ const App = () => {
     return () => {
       unsubscribeMessage();
       unsubscribeTokenRefresh();
-      unsubscribe();
+      unsubscribeForeground();
       appStateSubscription.remove();
     };
   }, []);
@@ -104,7 +103,6 @@ const App = () => {
                 <RootNavigator />
               </NotificationProvider>
             </AddNotificationProvider>
-            {/* <NetworkBanner /> */}
           </ToastProvider>
         </Provider>
       </SafeAreaProvider>

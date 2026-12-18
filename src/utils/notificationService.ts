@@ -1,4 +1,5 @@
 import {
+  AuthorizationStatus,
   deleteToken,
   getMessaging,
   getToken,
@@ -38,8 +39,8 @@ export const requestNotificationPermission = async (): Promise<boolean> => {
 
     const authStatus = await requestPermission(messagingInstance);
     const enabled =
-      authStatus === messaging.AuthorizationStatus.AUTHORIZED ||
-      authStatus === messaging.AuthorizationStatus.PROVISIONAL;
+      authStatus === AuthorizationStatus.AUTHORIZED ||
+      authStatus === AuthorizationStatus.PROVISIONAL;
 
     return enabled;
   } catch {

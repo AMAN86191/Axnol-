@@ -1,10 +1,11 @@
-import React, { useCallback, useEffect } from 'react';
+﻿import React, { useCallback, useEffect, useState } from 'react';
 import {
   RefreshControl,
   ScrollView,
   StatusBar,
   StyleSheet,
   Text,
+  TextInput,
   TouchableOpacity,
   View,
 } from 'react-native';
@@ -20,22 +21,27 @@ import LinearGradient from 'react-native-linear-gradient';
 import {
   RouteProp,
   useFocusEffect,
+  useNavigation,
   useRoute,
 } from '@react-navigation/native';
+import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import {
   CalendarDays,
+  Check,
   ClipboardCheck,
   Clock,
+  FileText,
   MapPin,
   Package,
   PackageCheck,
+  Send,
   Truck,
   XCircle,
 } from 'lucide-react-native';
 import type { LucideIcon } from 'lucide-react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { OrdersStackParamList } from '../../navigation/types';
-import {Image} from 'react-native';
+import { Image } from 'react-native';
 import { colors, radius, scale, shadows, spacing } from '../../theme';
 import CommonHeader from '../../components/ui/CommonHeader';
 import OrderDetailsSkeleton from './components/OrderDetailsSkeleton';
@@ -43,10 +49,11 @@ import { useAppDispatch, useAppSelector } from '../../store';
 import { fetchOrderDetailSlice } from '../../redux/OrderSlice';
 import { invalidateRequests } from '../../api/requestCache';
 import { useRefresh } from '../../hooks/useRefresh';
-import { OrderRecord } from '../../api/OrderProvider';
+import { OrderRecord, respondToOrder, sendOrderToAdmin } from '../../api/OrderProvider';
 import {
   formatOrderDateTime,
   formatStatusLabel,
+  getInvoicePdfUrl,
   getOrderAddress,
   getOrderErrorMessage,
   getOrderItemsTotal,
@@ -54,14 +61,14 @@ import {
   getStatusBadgeStyle,
   statusKey,
 } from './orderUtils';
-import {downloadInvoice} from '../../utils/invoiceGenerator';
 import Button from '../../components/ui/Button';
-import {toast} from '../../components/ui/ToastProvider';
+import { toast } from '../../components/ui/ToastProvider';
 
 type Route = RouteProp<OrdersStackParamList, 'OrderDetails'>;
+type Nav = NativeStackNavigationProp<OrdersStackParamList, 'OrderDetails'>;
 
 const formatOrderPrice = (value: number): string =>
-  `₹${value.toLocaleString('en-IN', {maximumFractionDigits: 2})}`;
+  `₹${value.toLocaleString('en-IN', { maximumFractionDigits: 2 })}`;
 
 type TimelineState = 'completed' | 'current' | 'upcoming' | 'cancelled';
 
@@ -157,10 +164,10 @@ const getOrderTimeline = (order: OrderRecord): TimelineStepData[] => {
       time: isCurrent
         ? currentTime
         : isCompleted
-        ? index === 0
-          ? createdAt
-          : 'Completed'
-        : 'Pending',
+          ? index === 0
+            ? createdAt
+            : 'Completed'
+          : 'Pending',
       note: isCompleted || isCurrent ? stage.note : 'Waiting for update',
       state: isCurrent ? 'current' : isCompleted ? 'completed' : 'upcoming',
     };
@@ -296,13 +303,18 @@ const TimelineStep: React.FC<TimelineStepProps> = ({
 
 export const OrderDetailsScreen: React.FC = () => {
   const route = useRoute<Route>();
+  const navigation = useNavigation<Nav>();
   const insets = useSafeAreaInsets();
   const dispatch = useAppDispatch();
   const orderId = route.params?.orderId;
   const order = useAppSelector(state => state.order.orderDetail);
   const loading = useAppSelector(state => state.order.orderDetailLoading);
   const error = useAppSelector(state => state.order.orderDetailError);
-console.log('order Details :', order);
+  const [actionRemark, setActionRemark] = useState('');
+  const [remarkError, setRemarkError] = useState('');
+  const [responding, setResponding] = useState<'accepted' | 'rejected' | null>(null);
+  const [sending, setSending] = useState(false);
+  console.log('order Details :', order);
   const fetchOrder = useCallback(
     (force = false) => {
       if (!orderId) return Promise.resolve();
@@ -364,6 +376,7 @@ console.log('order Details :', order);
 
   const badge = getStatusBadgeStyle(order.status);
   const paymentBadge = getStatusBadgeStyle(order.paymentStatus);
+  const invoicePdfUrl = getInvoicePdfUrl(order);
   const timeline = getOrderTimeline(order);
   const subtotal = order.subtotal ?? getOrderItemsTotal(order);
   const total = order.totalAmount ?? subtotal;
@@ -372,30 +385,117 @@ console.log('order Details :', order);
   const addressLines = [
     order.companyName,
     address,
+    order.country ? `Country: ${order.country}` : '',
     order.phone ? `Phone: ${order.phone}` : '',
     order.email ? `Email: ${order.email}` : '',
   ].filter(Boolean);
 
-  const handleDownloadInvoice = async () => {
-    try {
-      const result = await downloadInvoice(order);
-      if (result.success) {
-        toast.success(
-          'Invoice Downloaded',
-          'Invoice saved successfully on this device.',
-        );
-      } else {
-        toast.error(
-          'Download Failed',
-          result.error?.message || 'Failed to download invoice. Please try again.',
-        );
-      }
-    } catch (e: any) {
-      toast.error(
-        'Download Failed',
-        e?.message || 'Failed to download invoice. Please try again.',
-      );
+  const handleViewInvoice = () => {
+    if (!invoicePdfUrl) {
+      toast.error('Invoice Unavailable', 'Invoice PDF is not available for this order.');
+      return;
     }
+
+    navigation.navigate('InvoicePreview', {
+      url: invoicePdfUrl,
+      title: `Invoice ${order.orderNumber || ''}`.trim(),
+    });
+  };
+
+  const handleRespond = async (response: 'accepted' | 'rejected') => {
+    const remark = actionRemark.trim();
+
+    if (response === 'rejected' && !remark) {
+      setRemarkError('Remark is required to reject the invoice.');
+      toast.error('Remark Required', 'Please enter a reason for rejecting the invoice.');
+      return;
+    }
+
+    if (!orderId) return;
+    setRemarkError('');
+    setResponding(response);
+    try {
+      const res = await respondToOrder(orderId, {
+        response,
+        ...(remark ? { remark } : {}),
+      });
+      toast.success(
+        response === 'accepted' ? 'Invoice Accepted' : 'Invoice Rejected',
+        res?.message || 'Response submitted successfully.',
+      );
+      setActionRemark('');
+      await fetchOrder(true);
+    } catch (e: any) {
+      toast.error('Action Failed', e?.message || 'Could not submit response.');
+    } finally {
+      setResponding(null);
+    }
+  };
+
+  const handleSendToAdmin = async () => {
+    if (!orderId) return;
+    const remark = actionRemark.trim();
+
+    if (!remark) {
+      setRemarkError('Remark is required to send the invoice back to Axnol.');
+      toast.error('Remark Required', 'Please enter a remark before sending back to Axnol.');
+      return;
+    }
+
+    setRemarkError('');
+    setSending(true);
+    try {
+      const res = await sendOrderToAdmin(orderId, { remark });
+      toast.success('Sent to Axnol', res?.message || 'Invoice sent to Axnol.');
+      setActionRemark('');
+    } catch (e: any) {
+      toast.error('Send Failed', e?.message || 'Could not send invoice to Axnol.');
+    } finally {
+      setSending(false);
+    }
+  };
+
+  const renderDealerResponse = () => {
+    if (!order.dealerResponse) return null;
+
+    return (
+      <View style={styles.responseInfo}>
+        <View style={styles.responseHeaderRow}>
+          <Text style={styles.responseInfoLabel}>Dealer Response</Text>
+          <View
+            style={[
+              styles.responseStatusPill,
+              statusKey(order.dealerResponse) === 'rejected'
+                ? styles.responseRejectedPill
+                : styles.responseAcceptedPill,
+            ]}>
+            <Text
+              style={[
+                styles.responseStatusText,
+                statusKey(order.dealerResponse) === 'rejected' &&
+                styles.responseStatusTextRejected,
+              ]}>
+              {formatStatusLabel(order.dealerResponse)}
+            </Text>
+          </View>
+        </View>
+
+        <View style={styles.responseDetailRow}>
+          <Text style={styles.responseDetailLabel}>Remark</Text>
+          <Text style={styles.responseDetailValue}>
+            {order.dealerRemark || 'No remark provided'}
+          </Text>
+        </View>
+        <View style={styles.responseDetailRow}>
+          <Text style={styles.responseDetailLabel}>Responded At</Text>
+          <Text style={styles.responseDetailValue}>
+            {order.respondedAt
+              ? formatOrderDateTime(order.respondedAt)
+              : 'Not available'}
+          </Text>
+        </View>
+      </View>
+    );
   };
 
   return (
@@ -446,6 +546,7 @@ console.log('order Details :', order);
             <Text style={styles.heroMetaText}>
               {formatOrderDateTime(order.createdAt)}
             </Text>
+
           </View>
 
           <View style={styles.heroDivider} />
@@ -464,21 +565,23 @@ console.log('order Details :', order);
           </View>
         </LinearGradient>
 
-        <View style={styles.section}>
-          <Text style={styles.sectionTitle}>Order Timeline</Text>
-          <View style={styles.panel}>
-            <View style={styles.timelineBody}>
-              {timeline.map((step, index) => (
-                <TimelineStep
-                  key={`${step.title}-${index}`}
-                  step={step}
-                  index={index}
-                  isLast={index === timeline.length - 1}
-                />
-              ))}
+        {!order.canRespond ? (
+          <View style={styles.section}>
+            <Text style={styles.sectionTitle}>Order Timeline</Text>
+            <View style={styles.panel}>
+              <View style={styles.timelineBody}>
+                {timeline.map((step, index) => (
+                  <TimelineStep
+                    key={`${step.title}-${index}`}
+                    step={step}
+                    index={index}
+                    isLast={index === timeline.length - 1}
+                  />
+                ))}
+              </View>
             </View>
           </View>
-        </View>
+        ) : null}
 
         <View style={styles.section}>
           <Text style={styles.sectionTitle}>Items</Text>
@@ -495,7 +598,7 @@ console.log('order Details :', order);
                     style={[styles.itemRow, index > 0 && styles.rowDivider]}>
                     <View style={styles.itemImgWrap}>
                       <Image
-                        source={{uri: item.image}}
+                        source={{ uri: item.image }}
                         style={styles.itemImg}
                         resizeMode="contain"
                       />
@@ -584,16 +687,125 @@ console.log('order Details :', order);
             </View>
           </View>
         ) : null}
-        <View style={{marginTop:scale(15)}}>
+        {order.canRespond ? (
+          <View style={[styles.section, { marginTop: scale(10) }]}>
+            <View style={styles.proformaHeaderCard}>
+              <View style={styles.proformaHeaderIcon}>
+                <FileText size={scale(20)} color="#FFFFFF" strokeWidth={2.2} />
+              </View>
+              <View style={styles.proformaHeaderTexts}>
+                <Text style={styles.proformaHeaderTitle}>Proforma Invoice</Text>
+                <Text style={styles.proformaHeaderSubtitle}>
+                  Review the invoice and submit your response
+                </Text>
+              </View>
+              <View style={styles.actionRequiredPill}>
+                <Text style={styles.actionRequiredText}>ACTION REQUIRED</Text>
+              </View>
+            </View>
 
-        <Button 
-         title='Download Invoice'
-         variant='navy'
-         onPress={()=>handleDownloadInvoice()}
-        //  iconRight={<FileDown color={'#fff'} size={rfValue(15)} />}
-        />
-        </View>
-    
+            <View style={styles.panel}>
+              {renderDealerResponse()}
+
+              <View style={styles.remarkBlock}>
+                <View style={styles.remarkLabelRow}>
+                  <Text style={styles.remarkLabel}>Your Remark</Text>
+                  {/* <Text style={styles.remarkRule}>Required to reject</Text> */}
+                </View>
+                <TextInput
+                  style={[
+                    styles.remarkInput,
+                    remarkError ? styles.remarkInputError : null,
+                  ]}
+                  placeholder="Add a remark for accept, reject"
+                  placeholderTextColor="#94A3B8"
+                  value={actionRemark}
+                  onChangeText={text => {
+                    setActionRemark(text);
+                    if (remarkError) setRemarkError('');
+                  }}
+                  multiline
+                />
+                {remarkError ? (
+                  <Text style={styles.remarkErrorText}>{remarkError}</Text>
+                ) : null}
+                <Text style={styles.remarkHint}>
+                  Optional for accept. Mandatory for reject and send back to Axnol.
+                </Text>
+              </View>
+
+              {invoicePdfUrl ? (
+                <View style={styles.invoiceAction}>
+                  <Button
+                    title="View Invoice PDF"
+                    variant="navy"
+                    onPress={handleViewInvoice}
+                    iconRight={<FileText color="#fff" size={scale(16)} />}
+                  />
+                </View>
+              ) : null}
+
+              <View style={styles.actionRow}>
+                <TouchableOpacity
+                  style={[
+                    styles.actionBtn,
+                    styles.acceptBtn,
+                    (responding === 'rejected' || sending) && styles.actionBtnDisabled,
+                  ]}
+                  activeOpacity={0.85}
+                  disabled={!!responding || sending}
+                  onPress={() => handleRespond('accepted')}>
+                  <Check size={scale(16)} color="#FFFFFF" strokeWidth={2.8} />
+                  <Text style={styles.actionBtnText}>
+                    {responding === 'accepted' ? 'Accepting...' : 'Accept'}
+                  </Text>
+                </TouchableOpacity>
+                <TouchableOpacity
+                  style={[
+                    styles.actionBtn,
+                    styles.rejectBtn,
+                    (responding === 'accepted' || sending) && styles.actionBtnDisabled,
+                  ]}
+                  activeOpacity={0.85}
+                  disabled={!!responding || sending}
+                  onPress={() => handleRespond('rejected')}>
+                  <XCircle size={scale(16)} color="#FFFFFF" strokeWidth={2.6} />
+                  <Text style={styles.actionBtnText}>
+                    {responding === 'rejected' ? 'Rejecting...' : 'Reject'}
+                  </Text>
+                </TouchableOpacity>
+              </View>
+
+              <View style={styles.invoiceAction}>
+                <Button
+                  title={sending ? 'Sending...' : 'Send Back to Axnol'}
+                  variant="outline"
+                  onPress={handleSendToAdmin}
+                  disabled={sending || !!responding}
+                  loading={sending}
+                  iconLeft={<Send size={scale(16)} color={colors.primary} />}
+                />
+              </View>
+            </View>
+          </View>
+        ) : (
+          <>
+            {order.dealerResponse ? (
+              <View style={styles.section}>{renderDealerResponse()}</View>
+            ) : null}
+            {invoicePdfUrl ? (
+              <View style={styles.invoiceAction}>
+                <Button
+                  title="View Invoice PDF"
+                  variant="navy"
+                  onPress={handleViewInvoice}
+                  iconRight={<FileText color="#fff" size={scale(16)} />}
+                />
+              </View>
+            ) : null}
+          </>
+        )}
+
       </ScrollView>
     </View>
   );
@@ -1002,6 +1214,193 @@ const styles = StyleSheet.create({
     // paddingHorizontal: spacing.lg,
     // paddingTop: scale(10),
   },
+  invoiceAction: {
+    marginTop: scale(15),
+  },
+  proformaHeaderCard: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    padding: scale(12),
+    borderRadius: radius.xl,
+    backgroundColor: colors.primaryDark,
+    marginBottom: scale(10),
+    gap: scale(10),
+  },
+  proformaHeaderIcon: {
+    width: scale(40),
+    height: scale(40),
+    borderRadius: radius.md,
+    backgroundColor: 'rgba(255,255,255,0.16)',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  proformaHeaderTexts: {
+    flex: 1,
+  },
+  proformaHeaderTitle: {
+    fontSize: scale(13.5),
+    fontWeight: '800',
+    color: '#FFFFFF',
+  },
+  proformaHeaderSubtitle: {
+    fontSize: scale(10.5),
+    color: 'rgba(255,255,255,0.78)',
+    marginTop: scale(2),
+  },
+  actionRequiredPill: {
+    paddingHorizontal: scale(8),
+    paddingVertical: scale(4),
+    borderRadius: radius.pill,
+    backgroundColor: '#FEF3C7',
+  },
+  actionRequiredText: {
+    fontSize: scale(8.5),
+    fontWeight: '800',
+    color: '#B45309',
+    letterSpacing: 0.4,
+  },
+  responseInfo: {
+    padding: scale(12),
+    borderRadius: radius.md,
+    backgroundColor: '#F8FAFC',
+    borderWidth: 1,
+    borderColor: '#E2E8F0',
+    marginTop: scale(10),
+  },
+  responseHeaderRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: scale(8),
+  },
+  responseInfoLabel: {
+    fontSize: scale(10.5),
+    fontWeight: '800',
+    color: '#64748B',
+    letterSpacing: 0.6,
+    textTransform: 'uppercase',
+  },
+  responseStatusPill: {
+    paddingHorizontal: scale(9),
+    paddingVertical: scale(4),
+    borderRadius: radius.pill,
+  },
+  responseAcceptedPill: {
+    backgroundColor: '#DCFCE7',
+  },
+  responseRejectedPill: {
+    backgroundColor: '#FEE2E2',
+  },
+  responseStatusText: {
+    fontSize: scale(9.5),
+    fontWeight: '800',
+    color: '#166534',
+  },
+  responseStatusTextRejected: {
+    color: '#B91C1C',
+  },
+  responseInfoValue: {
+    marginTop: scale(8),
+    fontSize: scale(12.5),
+    fontWeight: '600',
+    color: '#475569',
+  },
+  responseDetailRow: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    justifyContent: 'space-between',
+    gap: scale(12),
+    marginTop: scale(9),
+  },
+  responseDetailLabel: {
+    fontSize: scale(11),
+    fontWeight: '700',
+    color: '#94A3B8',
+    width: scale(84),
+  },
+  responseDetailValue: {
+    flex: 1,
+    fontSize: scale(11.5),
+    fontWeight: '600',
+    color: '#0F172A',
+    textAlign: 'right',
+    lineHeight: scale(17),
+  },
+  remarkBlock: {
+    marginTop: scale(14),
+  },
+  remarkLabelRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: scale(8),
+  },
+  remarkLabel: {
+    fontSize: scale(11.5),
+    fontWeight: '800',
+    color: '#0F172A',
+  },
+  remarkRule: {
+    fontSize: scale(9.5),
+    fontWeight: '700',
+    color: '#DC2626',
+  },
+  remarkInput: {
+    marginTop: scale(8),
+    minHeight: scale(76),
+    borderWidth: 1,
+    borderColor: '#CBD5E1',
+    borderRadius: radius.md,
+    paddingHorizontal: scale(12),
+    paddingVertical: scale(10),
+    fontSize: scale(12.5),
+    color: '#0F172A',
+    backgroundColor: '#FFFFFF',
+    textAlignVertical: 'top',
+  },
+  remarkInputError: {
+    borderColor: '#DC2626',
+    backgroundColor: '#FEF2F2',
+  },
+  remarkErrorText: {
+    marginTop: scale(5),
+    fontSize: scale(10.5),
+    fontWeight: '700',
+    color: '#DC2626',
+  },
+  remarkHint: {
+    marginTop: scale(5),
+    fontSize: scale(10),
+    color: '#94A3B8',
+  },
+  actionRow: {
+    flexDirection: 'row',
+    gap: scale(10),
+    marginTop: scale(12),
+  },
+  actionBtn: {
+    flex: 1,
+    height: scale(46),
+    borderRadius: radius.md,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: scale(7),
+  },
+  acceptBtn: {
+    backgroundColor: '#16A34A',
+  },
+  rejectBtn: {
+    backgroundColor: '#DC2626',
+  },
+  actionBtnDisabled: {
+    opacity: 0.55,
+  },
+  actionBtnText: {
+    color: '#FFFFFF',
+    fontSize: scale(12.5),
+    fontWeight: '800',
+  },
   downloadBtn: {
     height: scale(48),
     backgroundColor: colors.primary,
@@ -1011,7 +1410,7 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     gap: scale(8),
     shadowColor: colors.primary,
-    shadowOffset: {width: 0, height: 4},
+    shadowOffset: { width: 0, height: 4 },
     shadowOpacity: 0.25,
     shadowRadius: 8,
     elevation: 3,
@@ -1024,3 +1423,4 @@ const styles = StyleSheet.create({
 });
 
 export default OrderDetailsScreen;
+
