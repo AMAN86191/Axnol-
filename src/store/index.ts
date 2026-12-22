@@ -7,6 +7,8 @@ import categoryReducer from '../redux/CategorySlice';
 import industryReducer from '../redux/IndustrySlice';
 import productReducer from '../redux/ProductSlice';
 import orderReducer from '../redux/OrderSlice';
+import contractReducer from '../redux/ContractSlice';
+import contentReducer from '../redux/ContentSlice';
 import cartReducer from '../features/cart/cartSlice';
 import wishlistReducer from '../features/wishlist/wishlistSlice';
 
@@ -18,6 +20,8 @@ export const store = configureStore({
     industry: industryReducer,
     product: productReducer,
     order: orderReducer,
+    contract: contractReducer,
+    content: contentReducer,
     cart: cartReducer,
     wishlist: wishlistReducer,
   },

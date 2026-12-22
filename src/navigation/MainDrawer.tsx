@@ -15,6 +15,7 @@ import {useSafeAreaInsets} from 'react-native-safe-area-context';
 import {
   ClipboardList,
   Factory,
+  FileSignature,
   HelpCircle,
   Heart,
   Home,
@@ -24,6 +25,7 @@ import {
   ScrollText,
   ShieldCheck,
   UserRound,
+  Wallet,
 } from 'lucide-react-native';
 
 import {colors, radius, scale, spacing} from '../theme';
@@ -68,7 +70,7 @@ const LINKS: TabLink[] = [
   {key: 'Profile', label: 'Profile', icon: UserRound},
 ];
 
-type AccountKey = 'ContactUs' | 'About';
+type AccountKey = 'ContactUs' | 'About' | 'Contracts' | 'Commissions';
 
 interface ProfileLink {
   key: AccountKey;
@@ -77,7 +79,8 @@ interface ProfileLink {
 }
 
 const ACCOUNT_LINKS: ProfileLink[] = [
-  // {key: 'EditProfile', label: 'Edit Profile', icon: Pencil},
+  {key: 'Contracts', label: 'Contracts', icon: FileSignature},
+  {key: 'Commissions', label: 'Commissions', icon: Wallet},
   {key: 'ContactUs', label: 'Help & Support', icon: HelpCircle},
   {key: 'About', label: 'About Us', icon: Info},
 ];

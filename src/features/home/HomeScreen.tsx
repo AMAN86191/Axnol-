@@ -29,6 +29,8 @@ import { getLoadErrorMessage } from '../../utils/apiError';
 import { toProductCardData } from '../../utils/productCardData';
 import AdSlider from './components/AdSlider';
 import BrandFooter from '../../components/ui/BrandFooter';
+import { fetchCommissionsSlice, fetchContractsSlice } from '../../redux/ContractSlice';
+import { fetchDiscountsSlice } from '../../redux/ContentSlice';
 
 export const HomeScreen: React.FC = () => {
   const navigation = useNavigation<any>();
@@ -76,6 +78,9 @@ export const HomeScreen: React.FC = () => {
       industries?: boolean;
       categories?: boolean;
       products?: boolean;
+      contracts?: boolean;
+      commissions?: boolean;
+      discounts?: boolean;
       page?: number;
     } = {}) => {
       const {
@@ -83,6 +88,9 @@ export const HomeScreen: React.FC = () => {
         industries: shouldFetchIndustries = true,
         categories: shouldFetchCategories = true,
         products: shouldFetchProducts = true,
+        contracts: shouldFetchContracts = true,
+        commissions: shouldFetchCommissions = true,
+        discounts: shouldFetchDiscounts = true,
         page = 1,
       } = options;
       const requests: Promise<void>[] = [];
@@ -161,6 +169,45 @@ export const HomeScreen: React.FC = () => {
             .finally(() => {
               productsLoadingRef.current = false;
               setProductsLoading(false);
+            }),
+        );
+      }
+
+      if (shouldFetchContracts) {
+        requests.push(
+          dispatch(fetchContractsSlice())
+            .unwrap()
+            .then(data => {
+              console.log('[HomeScreen] contracts response:', data);
+            })
+            .catch(error => {
+              console.log('[HomeScreen] contracts error:', error);
+            }),
+        );
+      }
+
+      if (shouldFetchCommissions) {
+        requests.push(
+          dispatch(fetchCommissionsSlice())
+            .unwrap()
+            .then(data => {
+              console.log('[HomeScreen] commissions response:', data);
+            })
+            .catch(error => {
+              console.log('[HomeScreen] commissions error:', error);
+            }),
+        );
+      }
+
+      if (shouldFetchDiscounts) {
+        requests.push(
+          dispatch(fetchDiscountsSlice())
+            .unwrap()
+            .then(data => {
+              console.log('[HomeScreen] discounts response:', data);
+            })
+            .catch(error => {
+              console.log('[HomeScreen] discounts error:', error);
             }),
         );
       }

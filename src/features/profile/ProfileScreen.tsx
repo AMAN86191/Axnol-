@@ -28,7 +28,7 @@ import {
 } from 'lucide-react-native';
 import type { LucideIcon } from 'lucide-react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { clearAuth, deleteAccountSlice, setAuth } from '../../redux/AuthSlice';
+import { clearAuth, deleteAccountSlice, logoutSlice, setAuth } from '../../redux/AuthSlice';
 import { getProfile } from '../../api/AuthProvider';
 import { invalidateRequests } from '../../api/requestCache';
 import { useAppDispatch, useAppSelector } from '../../redux/hooks';
@@ -130,7 +130,13 @@ export const ProfileScreen: React.FC = () => {
 
   const confirmLogout = async () => {
     setPendingAction(null);
-    await AsyncStorage.clear();
+    try {
+      const res = await dispatch(logoutSlice()).unwrap();
+      console.log('[ProfileScreen] logout api result:', res);
+    } catch (error) {
+      console.log('[ProfileScreen] logout api error (clearing local session anyway):', error);
+    }
+    await AsyncStorage.clear().catch(() => {});
     invalidateRequests();
     dispatch(clearAuth());
     toast.success('Logged Out', 'You have been logged out successfully.');

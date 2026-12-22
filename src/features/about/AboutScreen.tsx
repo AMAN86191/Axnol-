@@ -1,5 +1,7 @@
-import React, {useState} from 'react';
+import React, {useCallback, useMemo, useState} from 'react';
 import {
+  ActivityIndicator,
+  Image,
   Linking,
   ScrollView,
   StatusBar,
@@ -7,7 +9,9 @@ import {
   Text,
   TouchableOpacity,
   View,
+  useWindowDimensions,
 } from 'react-native';
+import RenderHTML from 'react-native-render-html';
 import LinearGradient from 'react-native-linear-gradient';
 import {useSafeAreaInsets} from 'react-native-safe-area-context';
 import {
@@ -39,9 +43,13 @@ import {
   Wheat,
 } from 'lucide-react-native';
 import type {LucideIcon} from 'lucide-react-native';
+import {useFocusEffect} from '@react-navigation/native';
 import CommonHeader from '../../components/ui/CommonHeader';
 import {colors, fontSize, radius, scale, shadows, spacing} from '../../theme';
 import Logo from '../../components/ui/Logo';
+import {useAppDispatch, useAppSelector} from '../../redux/hooks';
+import {fetchAboutUsSlice, fetchMissionVisionSlice} from '../../redux/ContentSlice';
+import { navigationRef } from '../../navigation/navigationRef';
 
 interface OfferingProps {
   icon: LucideIcon;
@@ -428,8 +436,42 @@ const ContactRow: React.FC<ContactRowProps & {isLast: boolean}> = ({
   );
 };
 
+const htmlTagsStyles = {
+  p: {marginTop: 0, marginBottom: 10, color: '#475569', fontSize: 13, lineHeight: 21},
+  li: {color: '#475569', fontSize: 13, lineHeight: 21, marginBottom: 4},
+  ul: {marginTop: 4, marginBottom: 0, paddingLeft: 18},
+  strong: {color: '#0F172A', fontWeight: '700' as const},
+  b: {color: '#0F172A', fontWeight: '700' as const},
+};
+
 export const AboutScreen: React.FC = () => {
   const insets = useSafeAreaInsets();
+  const {width} = useWindowDimensions();
+  const dispatch = useAppDispatch();
+  const {aboutUs, aboutUsLoading, missionVision, missionVisionLoading} = useAppSelector((s: any) => s.content);
+
+  useFocusEffect(
+    useCallback(() => {
+      dispatch(fetchAboutUsSlice())
+        .unwrap()
+        .then(data => console.log('[AboutScreen] about-us response:', data))
+        .catch(err => console.log('[AboutScreen] about-us error:', err));
+      dispatch(fetchMissionVisionSlice())
+        .unwrap()
+        .then(data => console.log('[AboutScreen] mission-vision response:', data))
+        .catch(err => console.log('[AboutScreen] mission-vision error:', err));
+    }, [dispatch]),
+  );
+
+  const aboutDescription = String(aboutUs?.description || '').trim();
+  const mission = missionVision?.mission;
+  const vision = missionVision?.vision;
+  const pillars = missionVision?.strategic_pillars;
+  const futureGoals = missionVision?.future_goals;
+  const roadmap = missionVision?.roadmap;
+  const commitment = missionVision?.commitment;
+  const contentWidth = Math.max(0, width - spacing.lg * 2 - scale(36));
+  const htmlBaseStyle = useMemo(() => ({color: '#475569', fontSize: 13, lineHeight: 21}), []);
 
   return (
     <View style={styles.container}>
@@ -491,202 +533,168 @@ export const AboutScreen: React.FC = () => {
           {/* About */}
           <View style={styles.card}>
             <SectionHeading title="About Axnol" subtitle="Who we are" />
-            <Text style={styles.bodyText}>
-              Axnol Lubetech India Pvt. Ltd. is a specialty lubricants and
-              grease manufacturer in India, delivering quality lubrication
-              solutions for diverse industrial applications.
-            </Text>
-            <Text style={styles.bodyText}>
-              Our expertise spans base oils, paraffin waxes, international
-              sourcing, OEM product development, and technical partnerships,
-              serving customers across India and global markets.
-            </Text>
-
-            <View style={styles.quoteBox}>
-              <Quote
-                size={scale(15)}
-                color={colors.accent}
-                strokeWidth={2.4}
-                style={styles.quoteIcon}
+            {aboutUsLoading && !aboutDescription ? (
+              <ActivityIndicator color={colors.primary} style={{marginVertical: spacing.md}} />
+            ) : aboutDescription ? (
+              <RenderHTML
+                contentWidth={contentWidth}
+                source={{html: aboutDescription}}
+                baseStyle={htmlBaseStyle}
+                tagsStyles={htmlTagsStyles}
               />
-              <Text style={styles.quoteText}>
-                Driven by innovation, committed to quality, and focused on a
-                sustainable industrial future.
-              </Text>
-            </View>
+            ) : (
+              <Text style={styles.bodyText}>About information is not available right now.</Text>
+            )}
           </View>
 
-          {/* What We Do */}
+          {/* Mission */}
           <View style={styles.card}>
             <SectionHeading
-              title="What We Do"
-              subtitle="Powering industries with trusted lubrication"
+              title={mission?.heading || 'Our Mission'}
+              subtitle={mission?.eyebrow || 'What drives us'}
             />
-            <View style={styles.offeringGrid}>
-              {OFFERINGS.map(item => (
-                <OfferingTile key={item.title} {...item} />
-              ))}
-            </View>
-
-            <View style={styles.innerDivider} />
-
-            <Text style={styles.subLabel}>Product Categories</Text>
-            <View style={styles.chipWrap}>
-              {PRODUCT_CATEGORIES.map(category => (
-                <View key={category} style={styles.chip}>
-                  <Text style={styles.chipText}>{category}</Text>
-                </View>
-              ))}
-            </View>
+            {missionVisionLoading && !mission ? (
+              <ActivityIndicator color={colors.primary} style={{marginVertical: spacing.md}} />
+            ) : mission ? (
+              <>
+                {mission?.image ? <Image source={{uri: mission.image}} style={styles.mvImage} resizeMode="cover" /> : null}
+                {mission?.subheading ? <Text style={styles.mvSubheading}>{mission.subheading}</Text> : null}
+                {mission?.description ? (
+                  <RenderHTML contentWidth={contentWidth} source={{html: String(mission.description)}} baseStyle={htmlBaseStyle} tagsStyles={htmlTagsStyles} />
+                ) : null}
+              </>
+            ) : (
+              <Text style={styles.bodyText}>Mission information is not available.</Text>
+            )}
           </View>
 
-          {/* Industries */}
-          <View style={styles.card}>
-            <SectionHeading
-              title="Industries We Serve"
-              subtitle="Solutions built for every sector"
-            />
-            <View style={styles.industryGrid}>
-              {INDUSTRIES.map((item, index) => (
-                <View key={item.label} style={styles.industryTile}>
-                  <View
-                    style={[
-                      styles.industryIconWrap,
-                      {
-                        backgroundColor:
-                          index % 2 === 0
-                            ? colors.primaryLight
-                            : colors.accentLight,
-                      },
-                    ]}>
-                    <item.icon
-                      size={scale(17)}
-                      color={index % 2 === 0 ? colors.primary : colors.accentDark}
-                      strokeWidth={2.2}
-                    />
+          {/* Strategic Pillars / Mission in Action */}
+          {pillars?.items?.length ? (
+            <View style={styles.card}>
+              <SectionHeading title={pillars.heading || 'Mission in Action'} subtitle={pillars.eyebrow || 'What drives us'} />
+              <View style={styles.pillarGrid}>
+                {pillars.items.map((item: any, index: number) => (
+                  <View key={`${item.title}-${index}`} style={styles.pillarTile}>
+                    <View style={[styles.pillarIconWrap, {backgroundColor: index % 2 === 0 ? colors.primaryLight : colors.accentLight}]}>
+                      <Target size={scale(16)} color={index % 2 === 0 ? colors.primary : colors.accentDark} strokeWidth={2.2} />
+                    </View>
+                    <Text style={styles.pillarTitle}>{item.title}</Text>
+                    {item.short_description ? <Text style={styles.pillarDesc}>{item.short_description}</Text> : null}
                   </View>
-                  <Text style={styles.industryLabel} numberOfLines={1}>
-                    {item.label}
-                  </Text>
-                </View>
-              ))}
-            </View>
-          </View>
-
-          {/* Our Vision */}
-          <View style={styles.card}>
-            <SectionHeading title="Our Vision" subtitle="Responsible growth" />
-            <LinearGradient
-              colors={[colors.primaryLight, '#F6FAFE']}
-              start={{x: 0, y: 0}}
-              end={{x: 1, y: 1}}
-              style={styles.visionCard}>
-              <View style={styles.visionAccent} />
-              <View style={styles.visionContent}>
-                <Text style={styles.visionText}>
-                  We promote responsible resource use, lasting partnerships,
-                  and sustainable industrial development.
-                </Text>
-                <View style={styles.visionFooter}>
-                  <Target
-                    size={scale(13)}
-                    color={colors.primary}
-                    strokeWidth={2.4}
-                  />
-                  <Text style={styles.visionFooterText}>
-                    Sustainable Industrial Future
-                  </Text>
-                </View>
-              </View>
-            </LinearGradient>
-          </View>
-
-          {/* Why Choose Axnol */}
-          <View style={styles.card}>
-            <SectionHeading
-              title="Why Choose Axnol"
-              subtitle="Built on trust and expertise"
-            />
-            <View>
-              {STRENGTHS.map((item, index) => (
-                <StrengthRow
-                  key={item.title}
-                  {...item}
-                  isLast={index === STRENGTHS.length - 1}
-                />
-              ))}
-            </View>
-          </View>
-
-          {/* Our Work Process */}
-          <View style={styles.card}>
-            <SectionHeading
-              title="Our Work Process"
-              subtitle="Every step reflects our commitment to quality"
-            />
-            <View>
-              {PROCESS_STEPS.map((item, index) => (
-                <ProcessStepRow
-                  key={item.step}
-                  {...item}
-                  isLast={index === PROCESS_STEPS.length - 1}
-                />
-              ))}
-            </View>
-          </View>
-
-          {/* Chairman's Message */}
-          <View style={styles.card}>
-            <SectionHeading
-              title="Chairman's Message"
-              subtitle="67+ years of leadership"
-            />
-            <View style={styles.chairmanBox}>
-              <Quote
-                size={scale(16)}
-                color={colors.accent}
-                strokeWidth={2.4}
-              />
-              <Text style={styles.chairmanText}>
-                Our aim is to meet the energy needs of society in ways that are
-                economically, socially and environmentally viable, now and in
-                the future. Our strategy seeks to reinforce our position as a
-                leader while helping to meet lubricants demand in a responsible
-                way. Safety, environmental and social responsibility are at the
-                heart of our activities.
-              </Text>
-              <Text style={styles.chairmanText}>
-                We are committed to consistency in quality products, regularity
-                in supply and services. We believe in developing relationships
-                with our customers on the basis of quality products with
-                best-in-class services.
-              </Text>
-              <View style={styles.chairmanFooter}>
-                <View style={styles.chairmanAvatar}>
-                  <Text style={styles.chairmanInitials}>RK</Text>
-                </View>
-                <View>
-                  <Text style={styles.chairmanName}>R. K. Sharma</Text>
-                  <Text style={styles.chairmanRole}>
-                    Chairman & Managing Director
-                  </Text>
-                </View>
+                ))}
               </View>
             </View>
+          ) : null}
+
+          {/* Vision */}
+          <View style={styles.card}>
+            <SectionHeading title={vision?.heading || 'Our Vision'} subtitle={vision?.eyebrow || 'Responsible growth'} />
+            {missionVisionLoading && !vision ? (
+              <ActivityIndicator color={colors.primary} style={{marginVertical: spacing.md}} />
+            ) : vision ? (
+              <>
+                {vision?.image ? <Image source={{uri: vision.image}} style={styles.mvImage} resizeMode="cover" /> : null}
+                {vision?.subheading ? <Text style={styles.mvSubheading}>{vision.subheading}</Text> : null}
+                {vision?.description ? (
+                  <RenderHTML contentWidth={contentWidth} source={{html: String(vision.description)}} baseStyle={htmlBaseStyle} tagsStyles={htmlTagsStyles} />
+                ) : null}
+                {vision?.ambitions?.length ? (
+                  <View style={styles.ambitionList}>
+                    {vision.ambitions.map((item: any, index: number) => (
+                      <View key={`${item.title}-${index}`} style={[styles.ambitionRow, index < vision.ambitions.length - 1 && styles.rowDivider]}>
+                        <View style={[styles.ambitionIcon, {backgroundColor: index % 2 === 0 ? colors.primaryLight : colors.accentLight}]}>
+                          <Globe size={scale(15)} color={index % 2 === 0 ? colors.primary : colors.accentDark} strokeWidth={2.2} />
+                        </View>
+                        <View style={{flex: 1}}>
+                          <Text style={styles.ambitionTitle}>{item.title}</Text>
+                          {item.short_description ? <Text style={styles.ambitionDesc}>{item.short_description}</Text> : null}
+                        </View>
+                      </View>
+                    ))}
+                  </View>
+                ) : null}
+              </>
+            ) : (
+              <Text style={styles.bodyText}>Vision information is not available.</Text>
+            )}
           </View>
 
-          {/* FAQ */}
-          <View style={styles.card}>
-            <SectionHeading
-              title="Your Questions, Answered"
-              subtitle="Lubricants, applications & services"
-            />
-            <View style={styles.faqList}>
-              {FAQS.map((faq, index) => (
-                <FaqRow key={faq.question} {...faq} index={index} />
-              ))}
+          {/* Future Goals / Strategic Pillars */}
+          {futureGoals?.items?.length ? (
+            <View style={styles.card}>
+              <SectionHeading title={futureGoals.heading || 'Our Strategic Pillars'} subtitle={futureGoals.eyebrow || 'Strategic focus'} />
+              <View style={{gap: spacing.md}}>
+                {futureGoals.items.map((item: any, index: number) => (
+                  <View key={`${item.title}-${index}`} style={styles.goalCard}>
+                    {item.image ? <Image source={{uri: item.image}} style={styles.goalImage} resizeMode="cover" /> : null}
+                    <View style={styles.goalBody}>
+                      <Text style={styles.goalTitle}>{item.title}</Text>
+                      {item.description ? <Text style={styles.goalDesc}>{item.description}</Text> : null}
+                    </View>
+                  </View>
+                ))}
+              </View>
             </View>
-          </View>
+          ) : null}
+
+          {/* Roadmap */}
+          {roadmap?.items?.length ? (
+            <View style={styles.card}>
+              <SectionHeading title={roadmap.heading || 'Where We Are Headed'} subtitle={roadmap.eyebrow || 'Our journey'} />
+              <View>
+                {roadmap.items.map((item: any, index: number) => {
+                  const isLast = index === roadmap.items.length - 1;
+                  return (
+                    <View key={`${item.title}-${index}`} style={styles.processRow}>
+                      <View style={styles.processLeft}>
+                        <View style={styles.processCircle}>
+                          <Text style={styles.processStepNum}>{index + 1}</Text>
+                        </View>
+                        {!isLast ? <View style={styles.processConnector} /> : null}
+                      </View>
+                      <View style={[styles.processContent, !isLast && styles.processContentSpaced]}>
+                        {item.milestone_label ? <Text style={styles.milestoneLabel}>{item.milestone_label}</Text> : null}
+                        <Text style={styles.processTitle}>{item.title}</Text>
+                        {item.description ? <Text style={styles.processDescription}>{item.description}</Text> : null}
+                      </View>
+                    </View>
+                  );
+                })}
+              </View>
+            </View>
+          ) : null}
+
+          {/* Commitment */}
+          {commitment ? (
+            <View style={styles.card}>
+              <SectionHeading title={commitment.heading || 'Our Commitment'} subtitle={commitment.eyebrow || 'Our commitment'} />
+              {commitment.image ? <Image source={{uri: commitment.image}} style={styles.commitmentImage} resizeMode="cover" /> : null}
+              {commitment.description ? (
+                <RenderHTML contentWidth={contentWidth} source={{html: String(commitment.description)}} baseStyle={htmlBaseStyle} tagsStyles={htmlTagsStyles} />
+              ) : null}
+              {/* {commitment.button_text ? (
+                <TouchableOpacity
+                  style={styles.commitmentBtn}
+                  activeOpacity={0.85}
+                  onPress={() => {
+                   navigationRef.navigate('con')
+                  }}>
+                  <Text style={styles.commitmentBtnText}>{commitment.button_text}</Text>
+                  <ChevronRight size={scale(16)} color="#FFFFFF" />
+                </TouchableOpacity>
+              ) : null} */}
+            </View>
+          ) : null}
+
+          {/*
+            API me data nahi hai, isliye ye static sections comment kiye gaye:
+            - What We Do / Product Categories (OFFERINGS, PRODUCT_CATEGORIES)
+            - Industries We Serve (INDUSTRIES)
+            - Why Choose Axnol (STRENGTHS)
+            - Our Work Process (PROCESS_STEPS)
+            - Chairman's Message
+            - FAQ (FAQS)
+          */}
 
           {/* Get in Touch */}
           <View style={styles.card}>
@@ -706,7 +714,7 @@ export const AboutScreen: React.FC = () => {
           </View>
 
           <Text style={styles.footerNote}>
-            © {new Date().getFullYear()} Axnol Lubetech India Pvt. Ltd.
+            ? {new Date().getFullYear()} Axnol Lubetech India Pvt. Ltd.
             {'\n'}All Rights Reserved.
           </Text>
         </View>
@@ -724,7 +732,7 @@ const styles = StyleSheet.create({
     flex: 1,
   },
 
-  /* Hero — logo only */
+  /* Hero ΓÇö logo only */
   hero: {
     alignItems: 'center',
     backgroundColor: colors.surface,
@@ -1015,6 +1023,13 @@ const styles = StyleSheet.create({
     gap: scale(6),
     marginTop: scale(10),
   },
+  mvSubheading: {
+    fontSize: fontSize.sm,
+    fontWeight: '700',
+    color: colors.primaryDark,
+    marginBottom: scale(8),
+    lineHeight: scale(20),
+  },
   visionFooterText: {
     fontSize: scale(10.5),
     fontWeight: '800',
@@ -1258,6 +1273,166 @@ const styles = StyleSheet.create({
     color: colors.textMuted,
     marginTop: spacing.xs,
     marginBottom: scale(8),
+  },
+
+  mvImage: {
+    width: '100%',
+    height: scale(170),
+    borderRadius: radius.lg,
+    marginBottom: spacing.md,
+    backgroundColor: '#E2E8F0',
+  },
+  pillarGrid: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: spacing.sm,
+  },
+  pillarTile: {
+    width: '48%',
+    backgroundColor: '#F8FAFC',
+    borderRadius: radius.lg,
+    borderWidth: 1,
+    borderColor: '#EDF2F7',
+    padding: spacing.md,
+  },
+  pillarIconWrap: {
+    width: scale(34),
+    height: scale(34),
+    borderRadius: scale(10),
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginBottom: scale(8),
+  },
+  pillarTitle: {
+    fontSize: fontSize.xs,
+    fontWeight: '800',
+    color: colors.text,
+    marginBottom: scale(4),
+  },
+  pillarDesc: {
+    fontSize: scale(10.5),
+    color: colors.textSecondary,
+    lineHeight: scale(16),
+  },
+  ambitionList: {
+    marginTop: spacing.md,
+    borderTopWidth: 1,
+    borderTopColor: colors.borderLight,
+  },
+  ambitionRow: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    gap: spacing.md,
+    paddingVertical: spacing.md,
+  },
+  ambitionIcon: {
+    width: scale(34),
+    height: scale(34),
+    borderRadius: scale(10),
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  ambitionTitle: {
+    fontSize: fontSize.xs,
+    fontWeight: '800',
+    color: colors.text,
+    marginBottom: scale(2),
+  },
+  ambitionDesc: {
+    fontSize: scale(10.5),
+    color: colors.textSecondary,
+    lineHeight: scale(16),
+  },
+  goalCard: {
+    backgroundColor: '#F8FAFC',
+    borderRadius: radius.lg,
+    borderWidth: 1,
+    borderColor: '#EDF2F7',
+    overflow: 'hidden',
+  },
+  goalImage: {
+    width: '100%',
+    height: scale(140),
+    backgroundColor: '#E2E8F0',
+  },
+  goalBody: {
+    padding: spacing.md,
+  },
+  goalTitle: {
+    fontSize: fontSize.sm,
+    fontWeight: '800',
+    color: colors.text,
+    marginBottom: scale(4),
+  },
+  goalDesc: {
+    fontSize: fontSize.xs,
+    color: colors.textSecondary,
+    lineHeight: scale(18),
+  },
+  milestoneLabel: {
+    alignSelf: 'flex-start',
+    fontSize: scale(9),
+    fontWeight: '800',
+    color: colors.primary,
+    backgroundColor: colors.primaryLight,
+    paddingHorizontal: scale(8),
+    paddingVertical: scale(3),
+    borderRadius: radius.pill,
+    marginBottom: scale(6),
+    overflow: 'hidden',
+  },
+  processLeft: {
+    width: scale(30),
+    alignItems: 'center',
+  },
+  processCircle: {
+    width: scale(28),
+    height: scale(28),
+    borderRadius: scale(14),
+    backgroundColor: colors.primary,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  processStepNum: {
+    color: '#FFFFFF',
+    fontSize: scale(11),
+    fontWeight: '800',
+  },
+  processConnector: {
+    width: 2,
+    flex: 1,
+    backgroundColor: '#DCE8F5',
+    marginTop: scale(4),
+  },
+  processContent: {
+    flex: 1,
+    paddingTop: scale(2),
+  },
+  processContentSpaced: {
+    paddingBottom: spacing.lg,
+  },
+  commitmentImage: {
+    width: '100%',
+    height: scale(180),
+    borderRadius: radius.lg,
+    marginBottom: spacing.md,
+    backgroundColor: '#E2E8F0',
+  },
+  commitmentBtn: {
+    marginTop: spacing.md,
+    backgroundColor: colors.primary,
+    borderRadius: radius.md,
+    paddingVertical: spacing.md,
+    paddingHorizontal: spacing.lg,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: scale(6),
+  },
+  commitmentBtnText: {
+    color: '#FFFFFF',
+    fontSize: fontSize.sm,
+    fontWeight: '800',
   },
 });
 

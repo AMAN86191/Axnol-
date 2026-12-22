@@ -148,3 +148,15 @@ export const deleteAccount = async (payload: {confirm: boolean} = {confirm: true
     throw data;
   }
 };
+
+export const logout = async () => {
+  try {
+    const response = await api.post('/logout');
+    console.log('[Auth API] POST /logout response:', response.data);
+    return response.data;
+  } catch (error: any) {
+    console.log('[Auth API] POST /logout error:', error?.response?.data ?? error?.message);
+    const data = error.response?.data ?? {message: error.message};
+    throw data;
+  }
+};

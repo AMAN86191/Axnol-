@@ -8,6 +8,7 @@ import {
   resendOtp,
   updateProfile,
   verifyOtp,
+  logout,
 } from '../api/AuthProvider';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import {invalidateRequests} from '../api/requestCache';
@@ -160,6 +161,19 @@ export const deleteAccountSlice = createAsyncThunk(
   },
 );
 
+export const logoutSlice = createAsyncThunk(
+  'auth/logoutSlice',
+  async (_: void, {rejectWithValue}) => {
+    try {
+      const res = await logout();
+      console.log('[AuthSlice] logout response:', res);
+      return res?.data ?? res;
+    } catch (error) {
+      return rejectWithValue(error);
+    }
+  },
+);
+
 const authSlice = createSlice({
   name: 'auth',
   initialState: {
@@ -281,6 +295,11 @@ const authSlice = createSlice({
       .addCase(deleteAccountSlice.rejected, (state, action) => {
         state.loading = false;
         state.error = action.payload;
+      })
+      .addCase(logoutSlice.fulfilled, state => {
+        state.token = null;
+        state.user = null;
+        state.error = null;
       });
   },
 });
