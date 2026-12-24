@@ -240,7 +240,6 @@ export const ContractDetailsScreen: React.FC = () => {
         <View style={styles.card}>
           <Text style={styles.sectionTitle}>Contract Terms</Text>
           <Row label="Discount" value={contract.discount_percent != null ? `${contract.discount_percent}%` : '-'} />
-          <Row label="Commission" value={contract.commission_percent != null ? `${contract.commission_percent}%` : '-'} />
           <Row label="After target" value={aboveRuleLabel} />
           <Row label="Start date" value={fmtDate(contract.start_date)} />
           <Row label="End date" value={fmtDate(contract.end_date)} />

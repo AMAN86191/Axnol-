@@ -21,6 +21,7 @@ import {ShoppingBag, Trash2} from 'lucide-react-native';
 import {useSafeAreaInsets} from 'react-native-safe-area-context';
 import {Image} from 'react-native';
 import Button from '../../components/ui/Button';
+import DiscountBadge from '../../components/ui/DiscountBadge';
 import EmptyState from '../../components/ui/EmptyState';
 import {colors, radius, scale, spacing} from '../../theme';
 import {useAppSelector} from '../../store';
@@ -222,6 +223,9 @@ export const CartScreen: React.FC = () => {
                       {packLabel || item.code}
                     </Text>
                   ) : null}
+                  {item.discountLabel ? (
+                    <DiscountBadge label={item.discountLabel} style={styles.offerTag} />
+                  ) : null}
                 </TouchableOpacity>
 
                 <EditableQuantity
@@ -243,9 +247,9 @@ export const CartScreen: React.FC = () => {
                   <Text style={styles.lineTotal}>
                     {formatCartPrice(lineTotal)}
                   </Text>
-                  {item.mrp && item.mrp > item.price ? (
+                  {(item.originalPrice ?? item.mrp) && Number(item.originalPrice ?? item.mrp) > item.price ? (
                     <Text style={styles.mrp}>
-                      {formatCartPrice(item.mrp * item.quantity)}
+                      {formatCartPrice(Number(item.originalPrice ?? item.mrp) * item.quantity)}
                     </Text>
                   ) : null}
                 </View>
@@ -292,21 +296,13 @@ export const CartScreen: React.FC = () => {
             </Text>
             <Text style={styles.summaryValue}>{formatCartPrice(totals.subtotal)}</Text>
           </View>
-          {totals.savings > 0 ? (
-            <>
-              <View style={styles.summaryRow}>
-                <Text style={styles.summaryLabel}>MRP Total</Text>
-                <Text style={styles.summaryMrp}>
-                  {formatCartPrice(totals.mrpTotal)}
-                </Text>
-              </View>
-              <View style={styles.summaryRow}>
-                <Text style={styles.summaryLabel}>Discount</Text>
-                <Text style={styles.summarySave}>
-                  - {formatCartPrice(totals.savings)} ({totals.discountPercent}%)
-                </Text>
-              </View>
-            </>
+          {totals.discountTotal > 0 ? (
+            <View style={styles.summaryRow}>
+              <Text style={styles.summaryLabel}>Discount</Text>
+              <Text style={styles.summarySave}>
+                - {formatCartPrice(totals.discountTotal)}
+              </Text>
+            </View>
           ) : null}
 
           <View style={styles.summaryRow}>
@@ -444,6 +440,9 @@ const styles = StyleSheet.create({
     fontWeight: '500',
     color: '#A7B0BD',
     marginTop: scale(3),
+  },
+  offerTag: {
+    marginTop: scale(5),
   },
   // Soft pill like the reference: no border, light fill, hugs its content.
   qty: {

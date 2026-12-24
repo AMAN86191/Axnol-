@@ -34,7 +34,8 @@ import CommonHeader from '../../components/ui/CommonHeader';
 import { toast } from '../../components/ui/ToastProvider';
 import { colors, radius, scale, spacing, verticalScale } from '../../theme';
 import { formatPrice } from '../../utils/formatPrice';
-import { getRateChartId } from '../../utils/productCardData';
+import { getDiscountBadgeLabel, getRateChartId } from '../../utils/productCardData';
+import DiscountBadge from '../../components/ui/DiscountBadge';
 import ProductDetailsSkeleton from './components/ProductDetailsSkeleton';
 import {
   getCartProductMutationKey,
@@ -159,44 +160,24 @@ export const ProductDetailsScreen: React.FC = () => {
 
   const getProductPriceInfo = (product: any) => {
     const rateCharts = product?.rate_charts;
-    if (Array.isArray(rateCharts) && rateCharts.length > 0) {
-      const first = rateCharts[0];
-      const price =
-        first?.price ??
-        first?.rate ??
-        first?.amount ??
-        first?.selling_price ??
-        first?.dealer_price ??
-        first?.mrp_price ??
-        first?.mrp ??
-        0;
-      const unit =
-        first?.unit ??
-        first?.pack_size_unit ??
-        first?.uom ??
-        first?.unit_name ??
-        product?.unit;
-      const qty = first?.qty ?? first?.quantity ?? first?.pack_size ?? first?.pack_qty;
-      const explicitSize = first?.size ?? first?.packSize;
-      const pack =
-        explicitSize !== undefined &&
-        explicitSize !== null &&
-        String(explicitSize).trim()
-          ? String(explicitSize).trim()
-          : qty !== undefined && qty !== null && qty !== ''
-          ? `${qty} ${unit ? String(unit).trim() : ''}`.trim()
-          : undefined;
-      return {
-        price: Number(price) || 0,
-        unit: unit ? String(unit).trim() : 'Unit',
-        pack,
-        qty,
-      };
-    }
-    return {
-      price: Number(product?.price ?? 0) || 0,
-      unit: product?.unit ? String(product.unit).trim() : 'Unit',
-    };
+    const first = Array.isArray(rateCharts) && rateCharts.length > 0 ? rateCharts[0] : null;
+    const src: any = first ?? product ?? {};
+    const listPrice = Number(src?.price ?? src?.list_price ?? src?.mrp_price ?? src?.mrp ?? 0) || 0;
+    const finalPriceRaw = src?.final_price;
+    const finalPrice = finalPriceRaw !== undefined && finalPriceRaw !== null && finalPriceRaw !== '' ? Number(finalPriceRaw) : NaN;
+    const hasDiscount = Number.isFinite(finalPrice) && listPrice > 0 && finalPrice < listPrice;
+    const base = src?.rate ?? src?.amount ?? src?.selling_price ?? src?.dealer_price ?? 0;
+    const price = hasDiscount ? finalPrice : (Number(listPrice || base) || 0);
+    const discountLabel = hasDiscount ? getDiscountBadgeLabel(src, product) : undefined;
+    const qty = src?.qty ?? src?.quantity;
+    const unit = src?.unit ? String(src.unit).trim() : (product?.unit ? String(product.unit).trim() : '');
+    const explicitSize = src?.size ?? src?.packSize;
+    const pack = explicitSize
+      ? String(explicitSize).trim()
+      : qty !== undefined && qty !== null && unit
+        ? `${qty} ${unit}`.trim()
+        : (unit || (product?.size ? String(product.size).trim() : ''));
+    return { price, originalPrice: hasDiscount ? listPrice : undefined, discountLabel, unit, pack };
   };
 
   const priceInfo = getProductPriceInfo(productDetail);
@@ -206,60 +187,48 @@ export const ProductDetailsScreen: React.FC = () => {
           const explicitSize = rc?.size ?? rc?.packSize;
           const unit = rc?.unit ?? priceInfo.unit;
           const qty = rc?.qty ?? rc?.quantity ?? rc?.pack_size;
-          const rawPrice =
-            rc?.price ??
-            rc?.rate ??
-            rc?.amount ??
-            rc?.selling_price ??
-            rc?.dealer_price ??
-            rc?.mrp_price ??
-            rc?.mrp ??
-            priceInfo.price;
+          const listP = Number(rc?.price ?? rc?.list_price ?? rc?.mrp_price ?? rc?.mrp ?? 0) || 0;
+          const finRaw = rc?.final_price;
+          const fin = finRaw !== undefined && finRaw !== null && finRaw !== '' ? Number(finRaw) : NaN;
+          const hasDisc = Number.isFinite(fin) && listP > 0 && fin < listP;
+          const rawPrice = hasDisc ? fin : (rc?.rate ?? rc?.amount ?? rc?.selling_price ?? rc?.dealer_price ?? rc?.price ?? priceInfo.price);
           const optionPrice = Number(rawPrice);
+          const originalPrice = hasDisc ? listP : undefined;
+          const discountLabel = hasDisc
+            ? getDiscountBadgeLabel(rc, (priceInfo as any).discountLabel ? {discount_label: (priceInfo as any).discountLabel} : null)
+            : undefined;
           const hasExplicitSize =
             explicitSize !== undefined &&
             explicitSize !== null &&
-            Boolean(String(explicitSize).trim());
-          const label = hasExplicitSize
-            ? String(explicitSize).trim()
-            : qty !== undefined && qty !== null && qty !== ''
-            ? `${qty} ${unit ? String(unit).trim() : ''}`.trim()
-            : unit
-            ? String(unit).trim()
-            : '';
-          const size = hasExplicitSize
-            ? String(explicitSize).trim()
-            : unit
-            ? String(unit).trim()
-            : label;
-          const rateChartId = getRateChartId(rc);
-          return label && size
-            ? {
-                label,
-                size,
-                price: Number.isFinite(optionPrice)
-                  ? optionPrice
-                  : priceInfo.price,
-                rateChartId,
-              }
-            : null;
+            String(explicitSize).trim();
+          const hasQty =
+            qty !== undefined && qty !== null && String(qty).trim() !== '';
+          const normalizedUnit = unit ? String(unit).trim() : '';
+          const base = {
+            rateChartId: getRateChartId(rc),
+            price: Number.isFinite(optionPrice) ? optionPrice : priceInfo.price,
+            originalPrice,
+            discountLabel,
+          };
+          let label = '';
+          if (hasExplicitSize) label = String(explicitSize).trim();
+          else if (hasQty && normalizedUnit) label = `${String(qty).trim()} ${normalizedUnit}`.trim();
+          else if (normalizedUnit) label = normalizedUnit;
+          if (!label) return null;
+          return { label, size: label, ...base };
         })
         .filter(
-          (option): option is {
-            label: string;
-            size: string;
-            price: number;
-            rateChartId: string | number | undefined;
-          } => option !== null,
+          (option: any) => option !== null && typeof option.label === 'string' && option.label.trim().length > 0,
         )
     : [];
-  const packSizesFromApi = packOptions.map(option => option.label);
+  const packSizesFromApi = packOptions.map((option: any) => option.label);
   const selectedPackOption =
-    packOptions.find(option => option.label === selectedPack) ?? packOptions[0];
+    packOptions.find((option: any) => option.label === selectedPack) ?? (packOptions[0] as any);
   const selectedSize = selectedPackOption?.size;
   const selectedRateChartId = selectedPackOption?.rateChartId;
   const price = selectedPackOption?.price ?? priceInfo.price;
-  const mrp = price > 0 ? Math.round(price * 1.1) : 0;
+  const mrp = (selectedPackOption as any)?.originalPrice ?? (priceInfo as any).originalPrice;
+  const discountLabel = (selectedPackOption as any)?.discountLabel ?? (priceInfo as any).discountLabel;
   const defaultPack =
     priceInfo.pack ||
     (priceInfo.unit ? `1 ${priceInfo.unit}`.trim() : '1 L');
@@ -274,6 +243,7 @@ export const ProductDetailsScreen: React.FC = () => {
     packSizes: packSizesFromApi.length ? packSizesFromApi : [defaultPack],
     price,
     mrp,
+    discountLabel,
     unit: priceInfo.unit,
     extraInfo: apiExtraInfo,
   };
@@ -749,7 +719,13 @@ export const ProductDetailsScreen: React.FC = () => {
                 <Text style={styles.bottomPrice}>
                   {product.price > 0 ? formatPrice(totalPrice) : 'On request'}
                 </Text>
+                {mrp && mrp > price ? (
+                  <Text style={styles.bottomMrp}>{formatPrice(mrp * quantity)}</Text>
+                ) : null}
               </View>
+              {discountLabel ? (
+                <DiscountBadge label={discountLabel} style={styles.offerPill} size="md" />
+              ) : null}
               {/* {product.price > 0 ? (
                 <Text style={styles.bottomQtyText}>
                   {quantity} × {formatPrice(product.price)}
@@ -1239,6 +1215,16 @@ const styles = StyleSheet.create({
     fontWeight: '800',
     color: '#102A43',
     letterSpacing: -0.5,
+  },
+  bottomMrp: {
+    fontSize: scale(12),
+    fontWeight: '600',
+    color: '#94A3B8',
+    textDecorationLine: 'line-through',
+    marginLeft: scale(6),
+  },
+  offerPill: {
+    marginTop: scale(5),
   },
   bottomQtyText: {
     fontSize: scale(11),

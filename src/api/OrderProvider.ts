@@ -37,6 +37,8 @@ export interface ConfirmedOrder {
   gst_rate?: number;
   gst_amount?: number;
   total_amount: number;
+  discount_total?: number;
+  awaiting_approval?: boolean;
   total_qty: number;
   items: ConfirmedOrderItem[];
   created_at?: string;
@@ -60,14 +62,66 @@ export interface ConfirmOrderResponse {
   };
 }
 
+export interface OrderCharge {
+  label?: string;
+  amount?: number;
+}
+
+export interface OrderExtraDiscount {
+  type?: string;
+  value?: number;
+  amount?: number;
+}
+
+export interface OrderGstLine {
+  label?: string;
+  amount?: number;
+}
+
+export interface OrderSummary {
+  list_total?: number;
+  offer_discount?: number;
+  products_total?: number;
+  extra_discount?: number;
+  delivery_total?: number;
+  taxable_amount?: number;
+  gst_rate?: number;
+  gst_amount?: number;
+  gst_lines?: OrderGstLine[];
+  extra_charges_total?: number;
+  total_savings?: number;
+  total_amount?: number;
+}
+
+export interface OrderDeliveryInfo {
+  terms?: string | null;
+  location?: string | null;
+  transporter?: string | null;
+  vehicle_no?: string | null;
+}
+
+export interface OrderReferences {
+  payment_terms?: string | null;
+  buyer_order_no?: string | null;
+  buyer_order_date?: string | null;
+  dispatch_date?: string | null;
+}
+
 export interface OrderItemRecord {
   productId: number;
   productName: string;
   rateChartId?: string | number | null;
   size?: string;
+  description?: string | null;
+  packages?: string | null;
+  hsnCode?: string | null;
+  unit?: string;
   qty: number;
   unitPrice: number;
   lineTotal: number;
+  originalPrice?: number | null;
+  discountLabel?: string | null;
+  discount?: number;
   image?: string;
 }
 
@@ -78,6 +132,13 @@ export interface OrderRecord {
   invoice_pdf_url?: string;
   canRespond: boolean;
   source?: string;
+  couponCode?: string | null;
+  extraDiscount?: OrderExtraDiscount | null;
+  deliveryCharges: OrderCharge[];
+  extraCharges: OrderCharge[];
+  summary?: OrderSummary | null;
+  delivery?: OrderDeliveryInfo | null;
+  references?: OrderReferences | null;
   dealerResponse?: string | null;
   dealerRemark?: string | null;
   respondedAt?: string | null;
@@ -88,6 +149,8 @@ export interface OrderRecord {
   gstRate: number;
   gstAmount: number;
   totalAmount: number;
+  discountTotal: number;
+  awaitingApproval: boolean;
   totalQty: number;
   items: OrderItemRecord[];
   createdAt?: string;
@@ -165,6 +228,8 @@ const normalizeOrderItem = (raw: any): OrderItemRecord => {
     toNumber(raw?.line_total ?? raw?.lineTotal ?? raw?.total) ||
     unitPrice * qty;
 
+  const originalRaw = raw?.original_price ?? raw?.originalPrice;
+  const originalPriceVal = originalRaw !== undefined && originalRaw !== null && originalRaw !== '' ? toNumber(originalRaw) : null;
   return {
     productId: toNumber(
       raw?.product_id ?? raw?.productId ?? product?.id,
@@ -182,9 +247,16 @@ const normalizeOrderItem = (raw: any): OrderItemRecord => {
       raw?.rate_chart?.id ??
       null,
     size: getPackSizeLabel(raw, product),
+    description: toText(raw?.description, '') || null,
+    packages: toText(raw?.packages, '') || null,
+    hsnCode: toText(raw?.hsn_code ?? raw?.hsnCode, '') || null,
+    unit: toText(raw?.unit ?? product?.unit, ''),
     qty,
     unitPrice,
     lineTotal,
+    originalPrice: originalPriceVal && originalPriceVal > unitPrice ? originalPriceVal : (originalPriceVal ?? null),
+    discountLabel: toText(raw?.discount_label ?? raw?.discountLabel, '') || null,
+    discount: toNumber(raw?.discount ?? raw?.discount_amount),
     image: toText(
       raw?.image ??
         raw?.thumbnail_url ??
@@ -228,6 +300,21 @@ const normalizeOrder = (raw: any): OrderRecord => {
     ),
     canRespond: Boolean(raw?.can_respond ?? raw?.canRespond),
     source: toText(raw?.source, ''),
+    couponCode: raw?.coupon_code ?? raw?.couponCode ?? null,
+    extraDiscount: raw?.extra_discount ?? raw?.extraDiscount ?? null,
+    deliveryCharges: Array.isArray(raw?.delivery_charges)
+      ? raw.delivery_charges
+      : Array.isArray(raw?.deliveryCharges)
+        ? raw.deliveryCharges
+        : [],
+    extraCharges: Array.isArray(raw?.extra_charges)
+      ? raw.extra_charges
+      : Array.isArray(raw?.extraCharges)
+        ? raw.extraCharges
+        : [],
+    summary: raw?.summary ?? null,
+    delivery: raw?.delivery ?? null,
+    references: raw?.references ?? null,
     dealerResponse: raw?.dealer_response ?? raw?.dealerResponse ?? null,
     dealerRemark: raw?.dealer_remark ?? raw?.dealerRemark ?? null,
     respondedAt: raw?.responded_at ?? raw?.respondedAt ?? null,
@@ -250,6 +337,8 @@ const normalizeOrder = (raw: any): OrderRecord => {
           raw?.total ??
           raw?.amount,
       ) || itemsTotal,
+    discountTotal: toNumber(raw?.discount_total ?? raw?.discountTotal),
+    awaitingApproval: Boolean(raw?.awaiting_approval ?? raw?.awaitingApproval),
     totalQty:
       toNumber(raw?.total_qty ?? raw?.totalQty ?? raw?.qty) || itemsQty,
     items,
@@ -314,12 +403,13 @@ export const getOrderById = async (
       request: async () => {
         const response = await api.get(`/orders/${orderId}`);
         console.log(
-          `[Order API] GET /orders/${orderId} response:`,
+          `[ORDER DETAILS RAW API RESPONSE] GET /orders/${orderId}:`,
           JSON.stringify(response.data, null, 2),
         );
         const payload = response.data?.data ?? response.data;
         const raw =
           payload?.order ?? payload?.data?.order ?? payload?.data ?? payload;
+        console.log('[ORDER DETAILS RAW ROW]', JSON.stringify(raw, null, 2));
 
         if (!raw || typeof raw !== 'object') {
           throw { message: 'Order not found' };

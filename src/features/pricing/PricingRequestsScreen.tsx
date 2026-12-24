@@ -41,6 +41,7 @@ import Input from '../../components/ui/Input';
 import { colors, fontSize, radius, scale, spacing } from '../../theme';
 import { formatPrice } from '../../utils/formatPrice';
 import CommonHeader from '../../components/ui/CommonHeader';
+import DiscountBadge from '../../components/ui/DiscountBadge';
 import { toast } from '../../components/ui/ToastProvider';
 import { useAppDispatch, useAppSelector } from '../../store';
 import { confirmOrderSlice } from '../../redux/OrderSlice';
@@ -529,6 +530,9 @@ console.log('user :', user);
                           {item.code}
                         </Text>
                       ) : null}
+                      {item.discountLabel ? (
+                        <DiscountBadge label={item.discountLabel} style={styles.checkoutOfferBadge} />
+                      ) : null}
                       <View style={styles.cartPriceRow}>
                         <Text style={styles.cartUnitPrice}>
                           {formatCheckoutPrice(item.price)} each
@@ -902,6 +906,9 @@ const styles = StyleSheet.create({
     fontSize: fontSize.xs,
     color: '#64748B',
     marginTop: 2,
+  },
+  checkoutOfferBadge: {
+    marginTop: scale(5),
   },
   productPriceRow: {
     flexDirection: 'row',

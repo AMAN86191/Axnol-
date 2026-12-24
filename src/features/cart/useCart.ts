@@ -24,7 +24,7 @@ import {getProductById, ProductApi} from '../../api/ProductProvider';
 import {toast} from '../../components/ui/ToastProvider';
 import {useAppNotification} from '../../components/ui/NotificationProvider';
 import {getNetworkErrorKind, getNetworkErrorMessage} from '../../utils/apiError';
-import {getRateChartId} from '../../utils/productCardData';
+import {getDiscountBadgeLabel, getRateChartId} from '../../utils/productCardData';
 
 interface RateChartMeta {
   name?: string;
@@ -175,6 +175,8 @@ const enrichCartItem = async (item: CartItem): Promise<CartItem> => {
     packSize: meta.packSize ?? item.packSize,
     price: item.price > 0 ? item.price : meta.price ?? 0,
     mrp: item.mrp ?? meta.mrp,
+    discountLabel: item.discountLabel ?? undefined,
+    originalPrice: item.originalPrice ?? item.mrp ?? undefined,
   };
 };
 
@@ -189,13 +191,21 @@ const mapApiCartItem = (item: any): CartItem => {
   const price =
     Number(
       item?.unit_price ??
+        item?.final_price ??
         item?.price ??
         item?.rate ??
+        rateChart?.final_price ??
         rateChart?.price ??
         rateChart?.rate ??
+        product?.final_price ??
         product?.price ??
         0,
     ) || 0;
+  const rawOriginal =
+    item?.original_unit_price ?? item?.original_price;
+  const originalValue = Number(rawOriginal);
+  const originalPrice =
+    Number.isFinite(originalValue) && originalValue > price ? originalValue : undefined;
   const rawMrp =
     item?.mrp ??
     item?.mrp_price ??
@@ -204,7 +214,8 @@ const mapApiCartItem = (item: any): CartItem => {
     product?.mrp;
   const mrpValue = Number(rawMrp);
   const mrp =
-    Number.isFinite(mrpValue) && mrpValue > 0 ? mrpValue : undefined;
+    originalPrice ?? (Number.isFinite(mrpValue) && mrpValue > price ? mrpValue : undefined);
+  const discountLabel = getDiscountBadgeLabel(rateChart, item, product);
   const unit =
     item?.unit ??
     rateChart?.unit ??
@@ -242,6 +253,8 @@ const mapApiCartItem = (item: any): CartItem => {
       '',
     image,
     price,
+    originalPrice,
+    discountLabel: discountLabel || undefined,
     mrp,
     unit,
     size: item?.size ?? item?.pack_size ?? unit,
@@ -279,6 +292,8 @@ const fillFromKnown = (
     size: item.size || match.size,
     packSize: item.packSize || match.packSize,
     mrp: item.mrp ?? match.mrp,
+    originalPrice: item.originalPrice ?? match.originalPrice,
+    discountLabel: item.discountLabel ?? match.discountLabel,
   };
 };
 
@@ -317,6 +332,7 @@ const parseCartResponse = (
     totalItems: toOptionalNumber(cartData.total_items),
     totalQty: toOptionalNumber(cartData.total_qty),
     totalPrice: toOptionalNumber(cartData.total_price),
+    discountTotal: toOptionalNumber(cartData.discount_total),
     gstRate: toOptionalNumber(cartData.gst_rate),
     gstAmount: toOptionalNumber(cartData.gst_amount),
     grandTotal: toOptionalNumber(cartData.grand_total),

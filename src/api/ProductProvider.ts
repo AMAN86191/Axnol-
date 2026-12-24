@@ -48,7 +48,11 @@ export const getProducts = async (
       resource: '/products',
       params: apiParams,
       force,
-      request: async () => (await api.get('/products', {params: apiParams})).data,
+      request: async () => {
+        const response = await api.get('/products', {params: apiParams});
+        console.log('[Product API] GET /products raw response:', JSON.stringify(response.data, null, 2));
+        return response.data;
+      },
     });
   } catch (error: any) {
     const data = error.response?.data ?? { message: error.message };
@@ -64,7 +68,11 @@ export const getProductById = async (
     return await cachedRequest({
       resource: `/products/${productId}`,
       force,
-      request: async () => (await api.get(`/products/${productId}`)).data,
+      request: async () => {
+        const response = await api.get(`/products/${productId}`);
+        console.log(`[Product API] GET /products/${productId} raw response:`, JSON.stringify(response.data, null, 2));
+        return response.data;
+      },
     });
   } catch (error: any) {
     const data = error.response?.data ?? { message: error.message };

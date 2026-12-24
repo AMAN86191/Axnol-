@@ -8,7 +8,10 @@ export interface WishlistItem {
   image?: string;
   price: number;
   mrp?: number;
+  discountLabel?: string;
   unit?: string;
+  qty?: number | string;
+  size?: string;
   rateChartId?: string | number;
 }
 

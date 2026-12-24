@@ -68,6 +68,7 @@ export const WishlistButton: React.FC<WishlistButtonProps> = ({
       image: product.image,
       price: product.price,
       mrp: product.mrp,
+      discountLabel: product.discountLabel,
       unit: product.unit,
       rateChartId: product.rateChartId,
     });

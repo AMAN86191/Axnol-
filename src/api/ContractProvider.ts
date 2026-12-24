@@ -25,7 +25,6 @@ export interface ContractRecord {
   start_date?: string;
   end_date?: string;
   discount_percent?: number | null;
-  commission_percent?: number | null;
   above_target_rule?: 'same' | 'percent' | 'none' | 'approval' | string | null;
   above_target_percent?: number | null;
   terms?: string | null;
@@ -34,24 +33,6 @@ export interface ContractRecord {
   responded_at?: string | null;
   reject_reason?: string | null;
   [key: string]: any;
-}
-
-export interface CommissionRecord {
-  id: number;
-  contract_id?: number | null;
-  contract_number?: string | null;
-  base_amount?: number | null;
-  percent?: number | null;
-  amount?: number;
-  status?: 'due' | 'paid' | string;
-  paid_at?: string | null;
-  [key: string]: any;
-}
-
-export interface CommissionsPayload {
-  total_due: number;
-  total_paid: number;
-  commissions: CommissionRecord[];
 }
 
 const toNumber = (v: unknown, fallback = 0) => {
@@ -147,24 +128,3 @@ export const respondToContract = async (
   }
 };
 
-export const getCommissions = async (force = false): Promise<CommissionsPayload> => {
-  try {
-    return await cachedRequest({
-      resource: '/commissions',
-      force,
-      request: async () => {
-        const response = await api.get('/commissions');
-        console.log('[Contract API] GET /commissions response:', response.data);
-        const data = response.data?.data ?? response.data ?? {};
-        return {
-          total_due: toNumber(data?.total_due),
-          total_paid: toNumber(data?.total_paid),
-          commissions: Array.isArray(data?.commissions) ? data.commissions : [],
-        };
-      },
-    });
-  } catch (error: any) {
-    console.log('[Contract API] GET /commissions error:', error?.response?.data ?? error?.message);
-    throw error.response?.data ?? {message: error.message};
-  }
-};

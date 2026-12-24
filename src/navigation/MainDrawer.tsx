@@ -25,7 +25,6 @@ import {
   ScrollText,
   ShieldCheck,
   UserRound,
-  Wallet,
 } from 'lucide-react-native';
 
 import {colors, radius, scale, spacing} from '../theme';
@@ -70,7 +69,7 @@ const LINKS: TabLink[] = [
   {key: 'Profile', label: 'Profile', icon: UserRound},
 ];
 
-type AccountKey = 'ContactUs' | 'About' | 'Contracts' | 'Commissions';
+type AccountKey = 'ContactUs' | 'About' | 'Contracts';
 
 interface ProfileLink {
   key: AccountKey;
@@ -80,7 +79,6 @@ interface ProfileLink {
 
 const ACCOUNT_LINKS: ProfileLink[] = [
   {key: 'Contracts', label: 'Contracts', icon: FileSignature},
-  {key: 'Commissions', label: 'Commissions', icon: Wallet},
   {key: 'ContactUs', label: 'Help & Support', icon: HelpCircle},
   {key: 'About', label: 'About Us', icon: Info},
 ];

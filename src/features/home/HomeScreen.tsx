@@ -1,4 +1,4 @@
-import React, { useCallback, useMemo, useRef, useState, useSyncExternalStore } from 'react';
+﻿import React, { useCallback, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { ScrollView, StatusBar, StyleSheet, Text, View, RefreshControl, Linking } from 'react-native';
 import { stripHtml } from '../../utils/stripHtml';
 import { useFocusEffect, useNavigation } from '@react-navigation/native';
@@ -29,8 +29,9 @@ import { getLoadErrorMessage } from '../../utils/apiError';
 import { toProductCardData } from '../../utils/productCardData';
 import AdSlider from './components/AdSlider';
 import BrandFooter from '../../components/ui/BrandFooter';
-import { fetchCommissionsSlice, fetchContractsSlice } from '../../redux/ContractSlice';
+import { fetchContractsSlice } from '../../redux/ContractSlice';
 import { fetchDiscountsSlice } from '../../redux/ContentSlice';
+import OffersSection from './components/OffersSection';
 
 export const HomeScreen: React.FC = () => {
   const navigation = useNavigation<any>();
@@ -48,6 +49,7 @@ export const HomeScreen: React.FC = () => {
   const [productsLoading, setProductsLoading] = useState(false);
   const [productsError, setProductsError] = useState<unknown>(null);
   const [brochure, setBrochure] = useState('');
+  const [offers, setOffers] = useState<any[]>([]);
   const apiProductsRef = useRef(apiProducts);
   apiProductsRef.current = apiProducts;
   const apiCategoriesRef = useRef(apiCategories);
@@ -56,6 +58,8 @@ export const HomeScreen: React.FC = () => {
   apiIndustriesRef.current = apiIndustries;
   const slidersRef = useRef(sliders);
   slidersRef.current = sliders;
+  const offersRef = useRef(offers);
+  offersRef.current = offers;
   const cartCount = useSyncExternalStore(
     store.subscribe,
     () => selectCartItemCount(store.getState()),
@@ -79,7 +83,6 @@ export const HomeScreen: React.FC = () => {
       categories?: boolean;
       products?: boolean;
       contracts?: boolean;
-      commissions?: boolean;
       discounts?: boolean;
       page?: number;
     } = {}) => {
@@ -89,7 +92,6 @@ export const HomeScreen: React.FC = () => {
         categories: shouldFetchCategories = true,
         products: shouldFetchProducts = true,
         contracts: shouldFetchContracts = true,
-        commissions: shouldFetchCommissions = true,
         discounts: shouldFetchDiscounts = true,
         page = 1,
       } = options;
@@ -186,25 +188,13 @@ export const HomeScreen: React.FC = () => {
         );
       }
 
-      if (shouldFetchCommissions) {
-        requests.push(
-          dispatch(fetchCommissionsSlice())
-            .unwrap()
-            .then(data => {
-              console.log('[HomeScreen] commissions response:', data);
-            })
-            .catch(error => {
-              console.log('[HomeScreen] commissions error:', error);
-            }),
-        );
-      }
-
       if (shouldFetchDiscounts) {
         requests.push(
           dispatch(fetchDiscountsSlice())
             .unwrap()
-            .then(data => {
-              console.log('[HomeScreen] discounts response:', data);
+            .then((data: any) => {
+              const list = Array.isArray(data) ? data : data?.discounts ?? [];
+              setOffers(list);
             })
             .catch(error => {
               console.log('[HomeScreen] discounts error:', error);
@@ -253,6 +243,7 @@ export const HomeScreen: React.FC = () => {
         industries: apiIndustriesRef.current.length === 0,
         categories: apiCategoriesRef.current.length === 0,
         products: apiProductsRef.current.length === 0,
+        discounts: offersRef.current.length === 0,
         page: 1,
       });
     }, [fetchData]),
@@ -418,6 +409,12 @@ export const HomeScreen: React.FC = () => {
             }
           }}
         />
+
+        {offers.length > 0 ? (
+          <View style={styles.sectionWrap}>
+            <OffersSection offers={offers} />
+          </View>
+        ) : null}
 
         {/* 3. Industries */}
         <View style={styles.sectionWrap}>

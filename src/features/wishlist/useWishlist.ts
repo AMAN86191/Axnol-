@@ -19,6 +19,7 @@ import {
 import {toast} from '../../components/ui/ToastProvider';
 import {useAppNotification} from '../../components/ui/NotificationProvider';
 import {getNetworkErrorKind, getNetworkErrorMessage} from '../../utils/apiError';
+import {toProductCardData} from '../../utils/productCardData';
 
 const getWishlistErrorMessage = (error: any, fallback: string): string => {
   const kind = getNetworkErrorKind(error);
@@ -37,69 +38,20 @@ const mapApiWishlistItem = (item: any): WishlistItem => {
     item?.productId ??
     item?.id;
   const id = String(productId ?? item?.id ?? '');
-  const rateCharts = Array.isArray(product?.rate_charts)
-    ? product.rate_charts
-    : Array.isArray(item?.rate_charts)
-    ? item.rate_charts
-    : [];
-  const firstRateChart = rateCharts[0];
-  const price =
-    Number(
-      firstRateChart?.price ??
-        firstRateChart?.rate ??
-        firstRateChart?.selling_price ??
-        item?.price ??
-        item?.unit_price ??
-        product?.price ??
-        product?.min_price ??
-        0,
-    ) || 0;
-  const rawMrp =
-    firstRateChart?.mrp ??
-    firstRateChart?.mrp_price ??
-    item?.mrp ??
-    item?.mrp_price ??
-    product?.mrp ??
-    product?.max_mrp;
-  const mrpValue = Number(rawMrp);
-  const mrp =
-    Number.isFinite(mrpValue) && mrpValue > 0 ? mrpValue : undefined;
-  const image =
-    item?.thumbnail_url ??
-    product?.thumbnail_url ??
-    product?.image_urls?.[0] ??
-    item?.image ??
-    '';
-  const name = item?.name ?? product?.name ?? '';
-  const unit =
-    firstRateChart?.unit ??
-    firstRateChart?.pack_size ??
-    item?.unit ??
-    product?.unit ??
-    '';
-  const rateChartId =
-    firstRateChart?.rate_chart_id ??
-    firstRateChart?.id ??
-    item?.rate_chart_id ??
-    product?.rate_chart_id;
-  const code =
-    product?.category?.title ??
-    product?.category?.name ??
-    product?.sub_category?.title ??
-    product?.sub_category?.name ??
-    product?.code ??
-    item?.code ??
-    '';
+  const source = product
+    ? {...product, ...item, rate_charts: item?.rate_charts ?? product?.rate_charts}
+    : item;
+  const card = toProductCardData(source, id);
   return {
+    ...card,
     id,
     productId,
-    name,
-    code,
-    image,
-    price,
-    mrp: mrp && mrp > price ? mrp : mrp,
-    unit,
-    rateChartId,
+    image:
+      item?.thumbnail_url ??
+      product?.thumbnail_url ??
+      product?.image_urls?.[0] ??
+      item?.image ??
+      '',
   };
 };
 
@@ -221,8 +173,5 @@ export const useWishlist = () => {
 
   return {items, count, add, remove, toggle, clear, isWishlisted, fetchWishlist};
 };
-
-export default useWishlist;
-
 
 export default useWishlist;

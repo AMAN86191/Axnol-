@@ -1,8 +1,6 @@
 import {createAsyncThunk, createSlice} from '@reduxjs/toolkit';
 import {
-  CommissionsPayload,
   ContractRecord,
-  getCommissions,
   getContractById,
   getContracts,
   respondToContract,
@@ -53,19 +51,6 @@ export const respondContractSlice = createAsyncThunk(
   },
 );
 
-export const fetchCommissionsSlice = createAsyncThunk(
-  'contract/fetchCommissionsSlice',
-  async (_, {rejectWithValue}) => {
-    try {
-      const data = await getCommissions();
-      console.log('[ContractSlice] commissions fetched:', data);
-      return data;
-    } catch (error) {
-      return rejectWithValue(error);
-    }
-  },
-);
-
 const contractSlice = createSlice({
   name: 'contract',
   initialState: {
@@ -77,9 +62,6 @@ const contractSlice = createSlice({
     contractDetailError: null as any,
     respondLoading: false,
     respondError: null as any,
-    commissions: {total_due: 0, total_paid: 0, commissions: []} as CommissionsPayload,
-    commissionsLoading: false,
-    commissionsError: null as any,
   },
   reducers: {
     resetContractDetail: state => {
@@ -131,18 +113,6 @@ const contractSlice = createSlice({
       .addCase(respondContractSlice.rejected, (state, action) => {
         state.respondLoading = false;
         state.respondError = action.payload;
-      })
-      .addCase(fetchCommissionsSlice.pending, state => {
-        state.commissionsLoading = true;
-        state.commissionsError = null;
-      })
-      .addCase(fetchCommissionsSlice.fulfilled, (state, action) => {
-        state.commissionsLoading = false;
-        state.commissions = action.payload;
-      })
-      .addCase(fetchCommissionsSlice.rejected, (state, action) => {
-        state.commissionsLoading = false;
-        state.commissionsError = action.payload;
       });
   },
 });

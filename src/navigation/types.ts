@@ -149,7 +149,6 @@ export type MainStackParamList = {
   Contracts: undefined;
   ContractDetails: {contractId: number | string};
   ContractPdf: {url: string; title?: string};
-  Commissions: undefined;
 };
 
 export type RootStackParamList = {
