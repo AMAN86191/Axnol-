@@ -27,6 +27,7 @@ export interface CartSummary {
   gstRate?: number;
   gstAmount?: number;
   grandTotal?: number;
+  couponCode?: string | null;
 }
 
 export interface CartState {

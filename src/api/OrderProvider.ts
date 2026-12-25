@@ -8,14 +8,16 @@ export interface ConfirmOrderItem {
 }
 
 export interface ConfirmOrderPayload {
-  items: ConfirmOrderItem[];
-  address: string;
-  city: string;
-  state: string;
-  pincode: string;
-  company_name: string;
-  phone: string;
+  items?: ConfirmOrderItem[];
+  address_id?: number | string;
+  address?: string;
+  city?: string;
+  state?: string;
+  pincode?: string;
+  company_name?: string;
+  phone?: string;
   remark?: string;
+  coupon_code?: string;
 }
 
 export interface ConfirmedOrderItem {

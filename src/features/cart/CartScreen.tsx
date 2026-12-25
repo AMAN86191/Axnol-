@@ -2,11 +2,14 @@ import React from 'react';
 import {
   ActivityIndicator,
   Dimensions,
+  Image,
   Platform,
+  Pressable,
   RefreshControl,
   ScrollView,
   StyleSheet,
   Text,
+  TextInput,
   TouchableOpacity,
   View,
 } from 'react-native';
@@ -16,31 +19,32 @@ import Animated, {
   Keyframe,
   LinearTransition,
 } from 'react-native-reanimated';
-import {useNavigation} from '@react-navigation/native';
-import {ShoppingBag, Trash2} from 'lucide-react-native';
-import {useSafeAreaInsets} from 'react-native-safe-area-context';
-import {Image} from 'react-native';
+import { useNavigation } from '@react-navigation/native';
+import { ShoppingBag, Tag, Trash2 } from 'lucide-react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import Button from '../../components/ui/Button';
-import DiscountBadge from '../../components/ui/DiscountBadge';
 import EmptyState from '../../components/ui/EmptyState';
-import {colors, radius, scale, spacing} from '../../theme';
-import {useAppSelector} from '../../store';
-import {selectCartItems, selectCartTotals} from './cartSelectors';
-import {getCartItemMutationKey, useCart} from './useCart';
+import { colors, radius, scale, spacing } from '../../theme';
+import { useAppDispatch, useAppSelector } from '../../store';
+import { selectCartItems, selectCartTotals } from './cartSelectors';
+import { getCartItemMutationKey, useCart } from './useCart';
 import CommonHeader from '../../components/ui/CommonHeader';
 import EditableQuantity from './components/EditableQuantity';
-import PageHero, {PRODUCT_HERO_IMAGES} from '../../components/ui/PageHero';
+import PageHero, { PRODUCT_HERO_IMAGES } from '../../components/ui/PageHero';
 import BrandFooter from '../../components/ui/BrandFooter';
+import { applyCoupon, clearCouponResult, removeCoupon } from './couponSlice';
+import { formatDiscountLabel } from '../../utils/productCardData';
 
 const formatCartPrice = (value: number): string =>
-  `₹${value.toLocaleString('en-IN', {maximumFractionDigits: 2})}`;
+  String.fromCharCode(8377) +
+  value.toLocaleString('en-IN', { maximumFractionDigits: 2 });
 
 // A removed item eases out to the left while fading, then the rest glide up.
 const REMOVE_EXIT = new Keyframe({
-  0: {opacity: 1, transform: [{translateX: 0}]},
+  0: { opacity: 1, transform: [{ translateX: 0 }] },
   100: {
     opacity: 0,
-    transform: [{translateX: -Dimensions.get('window').width}],
+    transform: [{ translateX: -Dimensions.get('window').width }],
     easing: Easing.in(Easing.cubic),
   },
 }).duration(380);
@@ -56,14 +60,18 @@ const CARD_COLOR_TRANSITION: CSSTransitionProperties = {
 export const CartScreen: React.FC = () => {
   const navigation = useNavigation<any>();
   const insets = useSafeAreaInsets();
+  const dispatch = useAppDispatch();
   const items = useAppSelector(selectCartItems);
   const totals = useAppSelector(selectCartTotals);
-  const {setQuantity, remove, fetchCart, isMutating, getDisplayQuantity} =
+  const couponState = useAppSelector(state => state.cartCoupon);
+  const { setQuantity, remove, fetchCart, isMutating, getDisplayQuantity } =
     useCart();
   const [refreshing, setRefreshing] = React.useState(false);
   const [removingItems, setRemovingItems] = React.useState<Set<string>>(
     () => new Set(),
   );
+  const [couponInput, setCouponInput] = React.useState('');
+  const [couponFocused, setCouponFocused] = React.useState(false);
 
   // Show the "empty" screen only after the last item's exit animation is done.
   const [showEmpty, setShowEmpty] = React.useState(items.length === 0);
@@ -92,8 +100,38 @@ export const CartScreen: React.FC = () => {
     navigation.navigate('RequestPrice');
   };
 
+  const handleApplyCoupon = async () => {
+    const code = couponInput.trim();
+    if (!code || couponState.loading) {
+      return;
+    }
+    const result = await dispatch(applyCoupon(code));
+    if (applyCoupon.fulfilled.match(result)) {
+      setCouponInput('');
+      await fetchCart(true, true);
+    }
+  };
+
+  const handleRemoveCoupon = async () => {
+    if (couponState.loading) {
+      return;
+    }
+    const result = await dispatch(removeCoupon());
+    if (removeCoupon.fulfilled.match(result)) {
+      await fetchCart(true, true);
+    }
+  };
+
+  const couponMessage =
+    couponState.error ??
+    couponState.response?.message ??
+    couponState.response?.data?.message ??
+    (couponState.response ? 'Coupon response received.' : null);
+  const couponIsError =
+    Boolean(couponState.error) || couponState.response?.status === false;
+
   const openProduct = (id: string | number) => {
-    navigation.navigate('ProductDetails', {productId: String(id)});
+    navigation.navigate('ProductDetails', { productId: String(id) });
   };
 
   const handleRemove = async (id: string | number) => {
@@ -119,7 +157,7 @@ export const CartScreen: React.FC = () => {
           style={styles.scrollFlex}
           contentContainerStyle={[
             styles.fillHeight,
-            {paddingBottom: insets.bottom + scale(24)},
+            { paddingBottom: insets.bottom + scale(24) },
           ]}
           showsVerticalScrollIndicator={false}>
           <PageHero
@@ -163,6 +201,100 @@ export const CartScreen: React.FC = () => {
           />
         </View>
 
+        <View style={styles.couponCard}>
+          <View style={styles.couponHeading}>
+            <View style={styles.couponIconWrap}>
+              <Tag
+                size={scale(16)}
+                color={colors.primary}
+                strokeWidth={1.9}
+              />
+            </View>
+            <View style={styles.couponHeadingText}>
+              <Text style={styles.couponTitle}>
+                {totals.couponCode ? 'Coupon applied' : 'Have a coupon?'}
+              </Text>
+              <Text style={styles.couponHint}>
+                {totals.couponCode
+                  ? 'Your discount is active on this cart'
+                  : 'Apply it to your cart'}
+              </Text>
+            </View>
+          </View>
+          {totals.couponCode ? (
+            <View style={styles.appliedCouponRow}>
+              <View style={styles.appliedCouponInfo}>
+                <Tag
+                  size={scale(14)}
+                  color={colors.success}
+                  strokeWidth={2}
+                />
+                <Text style={styles.appliedCouponCode} numberOfLines={1}>
+                  {totals.couponCode}
+                </Text>
+              </View>
+              <TouchableOpacity
+                style={styles.removeCouponBtn}
+                activeOpacity={0.7}
+                disabled={couponState.loading}
+                accessibilityRole="button"
+                accessibilityLabel={`Remove coupon ${totals.couponCode}`}
+                onPress={handleRemoveCoupon}>
+                {couponState.loading ? (
+                  <ActivityIndicator size="small" color={colors.danger} />
+                ) : (
+                  <Text style={styles.removeCouponText}>Remove</Text>
+                )}
+              </TouchableOpacity>
+            </View>
+          ) : (
+            <View style={styles.couponInputRow}>
+              <TextInput
+                value={couponInput}
+                onChangeText={value => {
+                  setCouponInput(value);
+                  if (couponState.response || couponState.error) {
+                    dispatch(clearCouponResult());
+                  }
+                }}
+                onFocus={() => setCouponFocused(true)}
+                onBlur={() => setCouponFocused(false)}
+                style={[
+                  styles.couponInput,
+                  couponFocused && styles.couponInputFocused,
+                ]}
+                placeholder="Enter coupon code"
+                placeholderTextColor={colors.textMuted}
+                selectionColor={colors.primary}
+                autoCapitalize="characters"
+                autoCorrect={false}
+                maxLength={48}
+                returnKeyType="done"
+                onSubmitEditing={handleApplyCoupon}
+                accessibilityLabel="Coupon code"
+              />
+              <Button
+                title="Apply"
+                size="small"
+                fullWidth={false}
+                onPress={handleApplyCoupon}
+                loading={couponState.loading}
+                disabled={!couponInput.trim()}
+                style={styles.applyCouponButton}
+              />
+            </View>
+          )}
+          {couponMessage ? (
+            <Text
+              style={[
+                styles.couponMessage,
+                couponIsError && styles.couponError,
+              ]}>
+              {couponMessage}
+            </Text>
+          ) : null}
+        </View>
+
         {/* <View style={styles.itemsHeader}>
           <Text style={styles.itemsCount}>
             {items.length} {items.length === 1 ? 'Product' : 'Products'}
@@ -182,6 +314,23 @@ export const CartScreen: React.FC = () => {
 
         {items.map(item => {
           const lineTotal = item.lineTotal ?? item.price * item.quantity;
+          const originalUnitPrice = Number(item.originalPrice ?? item.mrp);
+          const hasDiscount =
+            Number.isFinite(originalUnitPrice) &&
+            originalUnitPrice > Number(item.price);
+          const originalLineTotal = hasDiscount
+            ? originalUnitPrice * item.quantity
+            : 0;
+          const savings = hasDiscount
+            ? Math.max(0, originalLineTotal - lineTotal)
+            : 0;
+          const discountLabel = hasDiscount
+            ? formatDiscountLabel(
+              item.discountLabel,
+              originalUnitPrice,
+              Number(item.price),
+            )?.toUpperCase()
+            : undefined;
           const packLabel = item.packSize || item.size || item.unit;
           const itemId = item.cartItemId ?? item.id;
           const isDeleteLoading = removingItems.has(String(itemId));
@@ -205,7 +354,7 @@ export const CartScreen: React.FC = () => {
                 activeOpacity={0.8}
                 onPress={() => openProduct(item.productId ?? item.id)}>
                 <Image
-                  source={{uri: item.image}}
+                  source={{ uri: item.image }}
                   style={styles.image}
                   resizeMode="contain"
                 />
@@ -213,50 +362,19 @@ export const CartScreen: React.FC = () => {
 
               <View style={styles.info}>
                 <TouchableOpacity
+                  style={styles.productLink}
                   activeOpacity={0.8}
                   onPress={() => openProduct(item.productId ?? item.id)}>
                   <Text style={styles.name} numberOfLines={2}>
                     {item.name}
                   </Text>
-                  {packLabel || item.code ? (
-                    <Text style={styles.pack} numberOfLines={1}>
-                      {packLabel || item.code}
-                    </Text>
-                  ) : null}
-                  {item.discountLabel ? (
-                    <DiscountBadge label={item.discountLabel} style={styles.offerTag} />
-                  ) : null}
                 </TouchableOpacity>
-
-                <EditableQuantity
-                  style={styles.qty}
-                  value={getDisplayQuantity(item)}
-                  min={0}
-                  onChange={next => {
-                    if (next <= 0) {
-                      handleRemove(itemId);
-                    } else {
-                      setQuantity(itemId, next);
-                    }
-                  }}
-                />
-              </View>
-
-              <View style={styles.side}>
-                <View style={styles.priceWrap}>
-                  <Text style={styles.lineTotal}>
-                    {formatCartPrice(lineTotal)}
-                  </Text>
-                  {(item.originalPrice ?? item.mrp) && Number(item.originalPrice ?? item.mrp) > item.price ? (
-                    <Text style={styles.mrp}>
-                      {formatCartPrice(Number(item.originalPrice ?? item.mrp) * item.quantity)}
-                    </Text>
-                  ) : null}
-                </View>
-                <TouchableOpacity
-                  style={styles.removeBtn}
-                  activeOpacity={0.7}
-                  hitSlop={{top: 8, bottom: 8, left: 8, right: 8}}
+                <Pressable
+                  style={({ pressed }) => [
+                    styles.removeBtn,
+                    pressed && styles.removeBtnPressed,
+                  ]}
+                  hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
                   disabled={isDeleteLoading || isItemMutating}
                   accessibilityRole="button"
                   accessibilityLabel={`Remove ${item.name} from cart`}
@@ -266,11 +384,71 @@ export const CartScreen: React.FC = () => {
                   }}
                   onPress={() => handleRemove(itemId)}>
                   {isDeleteLoading ? (
-                    <ActivityIndicator size="small" color="#EF4444" />
+                    <ActivityIndicator size="small" color={colors.danger} />
                   ) : (
-                    <Trash2 size={scale(19)} color="#B0BAC9" strokeWidth={2} />
+                    <Trash2
+                      size={scale(16)}
+                      color={colors.textMuted}
+                      strokeWidth={1.9}
+                    />
                   )}
-                </TouchableOpacity>
+                </Pressable>
+
+                <View style={styles.priceRow}>
+                  <Text style={styles.lineTotal} numberOfLines={1}>
+                    {formatCartPrice(lineTotal)}
+                  </Text>
+                  {hasDiscount ? (
+                    <Text style={styles.mrp} numberOfLines={1}>
+                      {formatCartPrice(originalLineTotal)}
+                    </Text>
+                  ) : null}
+                  {packLabel || item.code ? (
+                    <Text style={styles.packInline} numberOfLines={1}>
+                      {packLabel || item.code}
+                    </Text>
+                  ) : null}
+                  {packLabel || item.code ? (
+                    discountLabel && savings > 0 ? (
+                      <Text style={styles.savingsSeparator}>·</Text>
+                    ) : null
+                  ) : null}
+                </View>
+
+                {packLabel || item.code || (discountLabel && savings > 0) ? (
+                  <View style={styles.savingsRow}>
+
+                    {discountLabel && savings > 0 ? (
+                      <>
+                        <Tag
+                          size={scale(11)}
+                          color={colors.success}
+                          strokeWidth={1.9}
+                        />
+                        <Text style={styles.savingsText}>
+                          {discountLabel}
+                          <Text style={styles.savingsSeparator}> · </Text>
+                          Save {formatCartPrice(savings)}
+                        </Text>
+                      </>
+                    ) : null}
+                  </View>
+                ) : null}
+
+                <View style={styles.qtyRow}>
+                  <EditableQuantity
+                    style={styles.qty}
+                    value={getDisplayQuantity(item)}
+                    min={0}
+                    onChange={next => {
+                      if (next <= 0) {
+                        handleRemove(itemId);
+                      } else {
+                        setQuantity(itemId, next);
+                      }
+                    }}
+                  />
+                </View>
               </View>
             </Animated.View>
           );
@@ -286,7 +464,7 @@ export const CartScreen: React.FC = () => {
         <View
           style={[
             styles.summary,
-            {paddingBottom: Math.max(insets.bottom, spacing.md)},
+            { paddingBottom: Math.max(insets.bottom, spacing.md) },
           ]}>
           <View style={styles.summaryRow}>
             <Text style={styles.summaryLabel}>
@@ -335,8 +513,8 @@ export const CartScreen: React.FC = () => {
 };
 
 const styles = StyleSheet.create({
-  container: {flex: 1, backgroundColor: '#F8FAFC'},
-  scrollFlex: {flex: 1},
+  container: { flex: 1, backgroundColor: '#F8FAFC' },
+  scrollFlex: { flex: 1 },
   // Hero and footer pad themselves, so cancel this list's padding and gap.
   heroWrap: {
     marginHorizontal: -spacing.lg,
@@ -361,6 +539,120 @@ const styles = StyleSheet.create({
     paddingTop: spacing.md,
     paddingBottom: spacing.lg,
     gap: spacing.md,
+  },
+  couponCard: {
+    backgroundColor: colors.surface,
+    borderRadius: scale(18),
+    borderWidth: 1,
+    borderColor: colors.border,
+    padding: scale(12),
+    ...Platform.select({
+      ios: {
+        shadowColor: colors.shadow,
+        shadowOpacity: 0.05,
+        shadowRadius: 10,
+        shadowOffset: { width: 0, height: 3 },
+      },
+      default: {},
+    }),
+  },
+  couponHeading: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: scale(9),
+    marginBottom: scale(10),
+  },
+  couponIconWrap: {
+    width: scale(34),
+    height: scale(34),
+    borderRadius: scale(11),
+    backgroundColor: colors.primaryLight,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  couponHeadingText: { flex: 1, minWidth: 0 },
+  couponTitle: {
+    color: colors.text,
+    fontSize: scale(13.5),
+    fontWeight: '800',
+  },
+  couponHint: {
+    color: colors.textMuted,
+    fontSize: scale(10.5),
+    fontWeight: '500',
+    marginTop: scale(2),
+  },
+  couponInputRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: scale(8),
+  },
+  couponInput: {
+    flex: 1,
+    minWidth: 0,
+    height: scale(40),
+    borderWidth: 1,
+    borderColor: colors.border,
+    borderRadius: scale(11),
+    backgroundColor: colors.surface,
+    paddingHorizontal: scale(12),
+    color: colors.text,
+    fontSize: scale(12),
+    fontWeight: '600',
+    letterSpacing: 0.3,
+  },
+  couponInputFocused: {
+    borderColor: colors.primary,
+  },
+  applyCouponButton: {
+    width: scale(76),
+    height: scale(40),
+    borderRadius: scale(11),
+    paddingHorizontal: 0,
+  },
+  couponMessage: {
+    color: colors.success,
+    fontSize: scale(11),
+    fontWeight: '600',
+    marginTop: scale(8),
+  },
+  couponError: { color: colors.danger },
+  appliedCouponRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: scale(8),
+    minHeight: scale(40),
+    borderWidth: 1,
+    borderColor: colors.border,
+    borderRadius: scale(11),
+    backgroundColor: '#F8FAFC',
+    paddingHorizontal: scale(11),
+    paddingVertical: scale(6),
+  },
+  appliedCouponInfo: {
+    flex: 1,
+    minWidth: 0,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: scale(7),
+  },
+  appliedCouponCode: {
+    flexShrink: 1,
+    fontSize: scale(12),
+    fontWeight: '800',
+    color: colors.success,
+    letterSpacing: 0.4,
+  },
+  removeCouponBtn: {
+    paddingHorizontal: scale(8),
+    paddingVertical: scale(5),
+    borderRadius: scale(8),
+  },
+  removeCouponText: {
+    fontSize: scale(11),
+    fontWeight: '700',
+    color: colors.danger,
   },
   itemsHeader: {
     flexDirection: 'row',
@@ -391,91 +683,122 @@ const styles = StyleSheet.create({
     fontWeight: '700',
     color: '#047857',
   },
-  // Horizontal item card: photo | name, pack, quantity | price, remove.
+  // Horizontal item card: photo | name, price, savings & quantity | remove.
   card: {
     flexDirection: 'row',
-    gap: scale(12),
-    backgroundColor: '#FFFFFF',
+    alignItems: 'center',
+    gap: scale(11),
+    backgroundColor: colors.surface,
     borderRadius: scale(18),
-    padding: scale(12),
+    padding: scale(11),
     // Android draws elevation as a dark edge around a white card, so use a thin
     // light border there and keep the soft shadow for iOS only.
     borderWidth: 1,
-    borderColor: '#EDF2F7',
+    borderColor: colors.border,
     ...Platform.select({
       ios: {
-        shadowColor: '#0F172A',
+        shadowColor: colors.shadow,
         shadowOpacity: 0.05,
         shadowRadius: 10,
-        shadowOffset: {width: 0, height: 3},
+        shadowOffset: { width: 0, height: 3 },
       },
       default: {},
     }),
   },
   // While a removal is waiting on the server: fade to red so it is clear.
   cardRemoving: {
-    backgroundColor: '#FEE2E2',
+    backgroundColor: colors.dangerLight,
     borderColor: '#FCA5A5',
   },
   imageWrap: {
-    width: scale(82),
-    height: scale(82),
-    borderRadius: scale(16),
-    backgroundColor: '#F3F5F8',
+    width: scale(74),
+    height: scale(78),
+    borderRadius: scale(12),
+    borderWidth: 1,
+    borderColor: colors.borderLight,
+    backgroundColor: '#F8FAFC',
     alignItems: 'center',
     justifyContent: 'center',
     overflow: 'hidden',
   },
-  image: {width: scale(70), height: scale(70)},
-  info: {flex: 1, justifyContent: 'space-between'},
+  image: { width: '100%', height: '100%' },
+  info: { flex: 1, minWidth: 0, gap: scale(4) },
+  productLink: { flex: 1, minWidth: 0, paddingRight: scale(30) },
   name: {
-    fontSize: scale(14),
-    fontWeight: '600',
-    color: '#0F172A',
-    lineHeight: scale(18),
+    fontSize: scale(13.5),
+    fontWeight: '700',
+    color: colors.text,
+    lineHeight: scale(17),
     letterSpacing: -0.2,
   },
-  pack: {
-    fontSize: scale(12),
-    fontWeight: '500',
-    color: '#A7B0BD',
-    marginTop: scale(3),
+  priceRow: {
+    flexDirection: 'row',
+    alignItems: 'baseline',
+    gap: scale(7),
+    minWidth: 0,
   },
-  offerTag: {
-    marginTop: scale(5),
-  },
-  // Soft pill like the reference: no border, light fill, hugs its content.
-  qty: {
-    alignSelf: 'flex-start',
-    height: scale(32),
-    borderWidth: 0,
-    borderRadius: scale(10),
-    backgroundColor: '#F3F5F8',
-    marginTop: scale(8),
-  },
-  side: {
-    alignItems: 'flex-end',
-    justifyContent: 'space-between',
-  },
-  priceWrap: {alignItems: 'flex-end'},
   lineTotal: {
-    fontSize: scale(15),
+    fontSize: scale(15.5),
     fontWeight: '800',
-    color: '#0F172A',
+    color: colors.primary,
     letterSpacing: -0.3,
+    flexShrink: 1,
   },
   mrp: {
     fontSize: scale(11),
-    fontWeight: '500',
-    color: '#B0BEC5',
+    fontWeight: '600',
+    color: colors.textMuted,
     textDecorationLine: 'line-through',
-    marginTop: scale(2),
+    flexShrink: 1,
+  },
+  savingsRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    flexWrap: 'wrap',
+    columnGap: scale(5),
+    rowGap: scale(2),
+  },
+  packInline: {
+    fontSize: scale(10.5),
+    fontWeight: '600',
+    color: colors.textSecondary,
+    flexShrink: 1,
+  },
+  savingsText: {
+    fontSize: scale(10.5),
+    fontWeight: '700',
+    color: colors.success,
+    flexShrink: 1,
+  },
+  savingsSeparator: {
+    color: colors.textMuted,
+    fontWeight: '600',
+  },
+  qtyRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    marginTop: scale(1),
+  },
+  qty: {
+    height: scale(32),
+    flexShrink: 0,
+    borderWidth: 0,
+    borderRadius: scale(10),
+    backgroundColor: colors.surfaceAlt,
   },
   removeBtn: {
-    width: scale(30),
-    height: scale(30),
+    position: 'absolute',
+    top: 0,
+    right: 0,
+    width: scale(26),
+    height: scale(26),
+    borderRadius: scale(9),
     alignItems: 'center',
     justifyContent: 'center',
+  },
+  removeBtnPressed: {
+    backgroundColor: colors.dangerLight,
+    transform: [{ scale: 0.92 }],
   },
   summary: {
     backgroundColor: '#FFFFFF',
@@ -490,28 +813,28 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'space-between',
   },
-  summaryLabel: {fontSize: scale(12.5), fontWeight: '600', color: '#64748B'},
-  summaryValue: {fontSize: scale(12.5), fontWeight: '700', color: '#0F172A'},
+  summaryLabel: { fontSize: scale(12.5), fontWeight: '600', color: '#64748B' },
+  summaryValue: { fontSize: scale(12.5), fontWeight: '700', color: '#0F172A' },
   summaryMrp: {
     fontSize: scale(12.5),
     fontWeight: '600',
     color: '#94A3B8',
     textDecorationLine: 'line-through',
   },
-  summarySave: {fontSize: scale(12.5), fontWeight: '800', color: '#047857'},
+  summarySave: { fontSize: scale(12.5), fontWeight: '800', color: '#047857' },
   summaryDivider: {
     height: 1,
     backgroundColor: '#F1F5F9',
     marginVertical: scale(2),
   },
-  totalLabel: {fontSize: scale(15), fontWeight: '800', color: '#0F172A'},
+  totalLabel: { fontSize: scale(15), fontWeight: '800', color: '#0F172A' },
   totalValue: {
     fontSize: scale(17),
     fontWeight: '800',
     color: colors.primary,
     letterSpacing: -0.3,
   },
-  checkoutBtn: {marginTop: scale(4)},
+  checkoutBtn: { marginTop: scale(4) },
 });
 
 export default CartScreen;

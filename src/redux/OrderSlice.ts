@@ -95,7 +95,6 @@ const orderSlice = createSlice({
       .addCase(fetchOrderDetailSlice.pending, state => {
         state.orderDetailLoading = true;
         state.orderDetailError = null;
-        state.orderDetail = null;
       })
       .addCase(fetchOrderDetailSlice.fulfilled, (state, action) => {
         state.orderDetailLoading = false;

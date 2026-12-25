@@ -1,5 +1,6 @@
 ﻿import React, { useCallback, useEffect, useState } from 'react';
 import {
+  ActivityIndicator,
   RefreshControl,
   ScrollView,
   StatusBar,
@@ -35,6 +36,7 @@ import {
   Package,
   PackageCheck,
   Send,
+  Tag,
   Truck,
   XCircle,
 } from 'lucide-react-native';
@@ -51,7 +53,6 @@ import { invalidateRequests } from '../../api/requestCache';
 import { useRefresh } from '../../hooks/useRefresh';
 import { OrderRecord, respondToOrder, sendOrderToAdmin } from '../../api/OrderProvider';
 import {
-  formatOrderDate,
   formatOrderDateTime,
   formatStatusLabel,
   getInvoicePdfUrl,
@@ -70,6 +71,29 @@ type Nav = NativeStackNavigationProp<OrdersStackParamList, 'OrderDetails'>;
 
 const formatOrderPrice = (value: number): string =>
   `₹${value.toLocaleString('en-IN', { maximumFractionDigits: 2 })}`;
+
+const formatDiscountLabel = (
+  label: string | null | undefined,
+  originalPrice: number,
+  sellingPrice: number,
+): string => {
+  const rawLabel = label?.trim() ?? '';
+  const percentMatch = rawLabel.match(/([\d.,]+)\s*%/);
+  if (percentMatch) {
+    return `${Number(percentMatch[1].replace(',', '.'))}% OFF`;
+  }
+
+  const amountMatch = rawLabel.match(/(?:₹|rs\.?|inr)\s*([\d,.]+)/i);
+  if (amountMatch) {
+    const amount = Number(amountMatch[1].replace(/,/g, ''));
+    if (Number.isFinite(amount) && amount > 0) {
+      return `${formatOrderPrice(amount)} OFF`;
+    }
+  }
+
+  const percentage = Math.round(((originalPrice - sellingPrice) / originalPrice) * 100);
+  return `${percentage}% OFF`;
+};
 
 type TimelineState = 'completed' | 'current' | 'upcoming' | 'cancelled';
 
@@ -308,14 +332,20 @@ export const OrderDetailsScreen: React.FC = () => {
   const insets = useSafeAreaInsets();
   const dispatch = useAppDispatch();
   const orderId = route.params?.orderId;
-  const order = useAppSelector(state => state.order.orderDetail);
+  const orderData = useAppSelector(state => state.order.orderDetail);
   const loading = useAppSelector(state => state.order.orderDetailLoading);
   const error = useAppSelector(state => state.order.orderDetailError);
   const [actionRemark, setActionRemark] = useState('');
   const [remarkError, setRemarkError] = useState('');
-  const [responding, setResponding] = useState<'accepted' | 'rejected' | null>(null);
-  const [sending, setSending] = useState(false);
-  console.log('[ORDER DETAILS NORMALIZED]', order);
+  const [pendingAction, setPendingAction] = useState<'accept' | 'reject' | 'send' | null>(null);
+  const isActionBusy = pendingAction !== null;
+
+  useEffect(() => {
+    setActionRemark('');
+    setRemarkError('');
+    setPendingAction(null);
+  }, [orderId]);
+
   const fetchOrder = useCallback(
     (force = false) => {
       if (!orderId) return Promise.resolve();
@@ -336,6 +366,11 @@ export const OrderDetailsScreen: React.FC = () => {
   );
 
   const { refreshing, onRefresh } = useRefresh(() => fetchOrder(true));
+
+  const order =
+    orderData && (!orderId || String(orderData.id) === String(orderId))
+      ? orderData
+      : null;
 
   if (loading && !order) {
     return (
@@ -394,28 +429,6 @@ export const OrderDetailsScreen: React.FC = () => {
       : '';
   const totalQty = getOrderQty(order);
   const address = getOrderAddress(order);
-  const deliveryDetails: [string, string][] = [
-    ['Terms', order.delivery?.terms ?? ''],
-    ['Location', order.delivery?.location ?? ''],
-    ['Transporter', order.delivery?.transporter ?? ''],
-    ['Vehicle No', order.delivery?.vehicle_no ?? ''],
-  ].filter((entry): entry is [string, string] => Boolean(entry[1].trim()));
-  const referenceDetails: [string, string][] = [
-    ['Payment Terms', order.references?.payment_terms ?? ''],
-    ['Buyer Order No', order.references?.buyer_order_no ?? ''],
-    [
-      'Buyer Order Date',
-      order.references?.buyer_order_date
-        ? formatOrderDate(order.references.buyer_order_date)
-        : '',
-    ],
-    [
-      'Dispatch Date',
-      order.references?.dispatch_date
-        ? formatOrderDate(order.references.dispatch_date)
-        : '',
-    ],
-  ].filter((entry): entry is [string, string] => Boolean(entry[1].trim()));
   const addressLines = [
     order.companyName,
     address,
@@ -436,7 +449,11 @@ export const OrderDetailsScreen: React.FC = () => {
     });
   };
 
+  const getActionErrorMessage = (err: any, fallback: string): string =>
+    (typeof err === 'string' ? err : err?.message || err?.error) || fallback;
+
   const handleRespond = async (response: 'accepted' | 'rejected') => {
+    if (isActionBusy || !orderId) return;
     const remark = actionRemark.trim();
 
     if (response === 'rejected' && !remark) {
@@ -445,14 +462,16 @@ export const OrderDetailsScreen: React.FC = () => {
       return;
     }
 
-    if (!orderId) return;
     setRemarkError('');
-    setResponding(response);
+    setPendingAction(response === 'accepted' ? 'accept' : 'reject');
     try {
       const res = await respondToOrder(orderId, {
         response,
         ...(remark ? { remark } : {}),
       });
+      if (res?.status === false) {
+        throw new Error(res?.message || 'Could not submit response.');
+      }
       toast.success(
         response === 'accepted' ? 'Invoice Accepted' : 'Invoice Rejected',
         res?.message || 'Response submitted successfully.',
@@ -460,14 +479,14 @@ export const OrderDetailsScreen: React.FC = () => {
       setActionRemark('');
       await fetchOrder(true);
     } catch (e: any) {
-      toast.error('Action Failed', e?.message || 'Could not submit response.');
+      toast.error('Action Failed', getActionErrorMessage(e, 'Could not submit response.'));
     } finally {
-      setResponding(null);
+      setPendingAction(null);
     }
   };
 
   const handleSendToAdmin = async () => {
-    if (!orderId) return;
+    if (isActionBusy || !orderId) return;
     const remark = actionRemark.trim();
 
     if (!remark) {
@@ -477,15 +496,19 @@ export const OrderDetailsScreen: React.FC = () => {
     }
 
     setRemarkError('');
-    setSending(true);
+    setPendingAction('send');
     try {
       const res = await sendOrderToAdmin(orderId, { remark });
+      if (res?.status === false) {
+        throw new Error(res?.message || 'Could not send invoice to Axnol.');
+      }
       toast.success('Sent to Axnol', res?.message || 'Invoice sent to Axnol.');
       setActionRemark('');
+      await fetchOrder(true);
     } catch (e: any) {
-      toast.error('Send Failed', e?.message || 'Could not send invoice to Axnol.');
+      toast.error('Send Failed', getActionErrorMessage(e, 'Could not send invoice to Axnol.'));
     } finally {
-      setSending(false);
+      setPendingAction(null);
     }
   };
 
@@ -626,6 +649,24 @@ export const OrderDetailsScreen: React.FC = () => {
               order.items.map((item, index) => {
                 const lineTotal =
                   item.lineTotal || item.unitPrice * item.qty;
+                const originalUnitPrice = Number(item.originalPrice ?? 0);
+                const hasDiscount =
+                  Number.isFinite(originalUnitPrice) &&
+                  originalUnitPrice > Number(item.unitPrice);
+                const originalLineTotal = hasDiscount
+                  ? originalUnitPrice * item.qty
+                  : 0;
+                const savings = hasDiscount
+                  ? Math.max(0, originalLineTotal - lineTotal)
+                  : 0;
+                const discountLabel = hasDiscount
+                  ? formatDiscountLabel(
+                      item.discountLabel,
+                      originalUnitPrice,
+                      Number(item.unitPrice),
+                    )
+                  : undefined;
+                const packLabel = item.size || item.unit;
                 return (
                   <View
                     key={`${item.productId}-${item.rateChartId ?? index}`}
@@ -638,25 +679,41 @@ export const OrderDetailsScreen: React.FC = () => {
                       />
                     </View>
                     <View style={styles.itemInfo}>
-                      <Text style={styles.itemName} numberOfLines={1}>
+                      <Text style={styles.itemName} numberOfLines={2}>
                         {item.productName}
                       </Text>
+                      <View style={styles.itemPriceRow}>
+                        <Text style={styles.itemLineTotal} numberOfLines={1}>
+                          {formatOrderPrice(lineTotal)}
+                        </Text>
+                        {hasDiscount ? (
+                          <Text style={styles.itemMrp} numberOfLines={1}>
+                            {formatOrderPrice(originalLineTotal)}
+                          </Text>
+                        ) : null}
+                        {packLabel ? (
+                          <Text style={styles.itemPackInline} numberOfLines={1}>
+                            {packLabel}
+                          </Text>
+                        ) : null}
+                      </View>
+                      {discountLabel && savings > 0 ? (
+                        <View style={styles.itemSavingsRow}>
+                          <Tag
+                            size={scale(11)}
+                            color={colors.success}
+                            strokeWidth={1.9}
+                          />
+                          <Text style={styles.itemSavingsText}>
+                            {discountLabel}
+                            <Text style={styles.itemSavingsSeparator}> · </Text>
+                            Save {formatOrderPrice(savings)}
+                          </Text>
+                        </View>
+                      ) : null}
                       <Text style={styles.itemMeta}>
-                        Qty {item.qty}
-                        {item.size ? ` • ${item.size}` : ''} •{' '}
-                        {formatOrderPrice(item.unitPrice)}/unit
+                        Qty {item.qty} • {formatOrderPrice(item.unitPrice)}/unit
                       </Text>
-                      {item.originalPrice && item.originalPrice > item.unitPrice ? (
-                        <Text style={styles.itemMrp}>
-                          MRP {formatOrderPrice(item.originalPrice)}
-                        </Text>
-                      ) : null}
-                      {item.discountLabel || item.discount ? (
-                        <Text style={styles.itemDiscount}>
-                          {item.discountLabel ||
-                            `Discount ${formatOrderPrice(item.discount || 0)}`}
-                        </Text>
-                      ) : null}
                       {item.hsnCode ? (
                         <Text style={styles.itemMeta}>HSN: {item.hsnCode}</Text>
                       ) : null}
@@ -669,9 +726,6 @@ export const OrderDetailsScreen: React.FC = () => {
                         <Text style={styles.itemMeta}>{item.description}</Text>
                       ) : null}
                     </View>
-                    <Text style={styles.itemTotal}>
-                      {formatOrderPrice(lineTotal)}
-                    </Text>
                   </View>
                 );
               })
@@ -827,34 +881,6 @@ export const OrderDetailsScreen: React.FC = () => {
           </View>
         </View>
 
-        {/* {deliveryDetails.length > 0 ? (
-          <View style={styles.section}>
-            <Text style={styles.sectionTitle}>Delivery Details</Text>
-            <View style={styles.panel}>
-              {deliveryDetails.map(([label, value], index) => (
-                <View style={styles.detailRow} key={`delivery-detail-${index}`}>
-                  <Text style={styles.detailLabel}>{label}</Text>
-                  <Text style={styles.detailValue}>{value}</Text>
-                </View>
-              ))}
-            </View>
-          </View>
-        ) : null} */}
-
-        {/* {referenceDetails.length > 0 ? (
-          <View style={styles.section}>
-            <Text style={styles.sectionTitle}>References</Text>
-            <View style={styles.panel}>
-              {referenceDetails.map(([label, value], index) => (
-                <View style={styles.detailRow} key={`reference-${index}`}>
-                  <Text style={styles.detailLabel}>{label}</Text>
-                  <Text style={styles.detailValue}>{value}</Text>
-                </View>
-              ))}
-            </View>
-          </View>
-        ) : null} */}
-
         {order.remark ? (
           <View style={styles.section}>
             <Text style={styles.sectionTitle}>Remark</Text>
@@ -864,8 +890,12 @@ export const OrderDetailsScreen: React.FC = () => {
           </View>
         ) : null}
         {order.canRespond ? (
-          <View style={[styles.section, { marginTop: scale(10) }]}>
-            <View style={styles.proformaHeaderCard}>
+          <View style={styles.section}>
+            <LinearGradient
+              colors={[colors.primary, colors.primaryDark]}
+              start={{ x: 0, y: 0 }}
+              end={{ x: 1, y: 1 }}
+              style={styles.proformaHeaderCard}>
               <View style={styles.proformaHeaderIcon}>
                 <FileText size={scale(20)} color="#FFFFFF" strokeWidth={2.2} />
               </View>
@@ -878,7 +908,7 @@ export const OrderDetailsScreen: React.FC = () => {
               <View style={styles.actionRequiredPill}>
                 <Text style={styles.actionRequiredText}>ACTION REQUIRED</Text>
               </View>
-            </View>
+            </LinearGradient>
 
             <View style={styles.panel}>
               {renderDealerResponse()}
@@ -886,27 +916,32 @@ export const OrderDetailsScreen: React.FC = () => {
               <View style={styles.remarkBlock}>
                 <View style={styles.remarkLabelRow}>
                   <Text style={styles.remarkLabel}>Your Remark</Text>
-                  {/* <Text style={styles.remarkRule}>Required to reject</Text> */}
+                  <Text style={styles.remarkRule}>OPTIONAL FOR ACCEPT</Text>
                 </View>
                 <TextInput
                   style={[
                     styles.remarkInput,
                     remarkError ? styles.remarkInputError : null,
                   ]}
-                  placeholder="Add a remark for accept, reject"
+                  placeholder="Add a remark for accept, reject, or send back"
                   placeholderTextColor="#94A3B8"
                   value={actionRemark}
+                  editable={!isActionBusy}
                   onChangeText={text => {
                     setActionRemark(text);
                     if (remarkError) setRemarkError('');
                   }}
                   multiline
+                  textAlignVertical="top"
                 />
                 {remarkError ? (
-                  <Text style={styles.remarkErrorText}>{remarkError}</Text>
+                  <View style={styles.remarkErrorRow}>
+                    <XCircle size={scale(13)} color={colors.danger} strokeWidth={2.2} />
+                    <Text style={styles.remarkErrorText}>{remarkError}</Text>
+                  </View>
                 ) : null}
                 <Text style={styles.remarkHint}>
-                  Optional for accept. Mandatory for reject and send back to Axnol.
+                  Mandatory when rejecting or sending back to Axnol.
                 </Text>
               </View>
 
@@ -921,45 +956,77 @@ export const OrderDetailsScreen: React.FC = () => {
                 </View>
               ) : null}
 
+              <View style={styles.responseDivider} />
+              <Text style={styles.responseStepTitle}>Submit Your Decision</Text>
+
+              {isActionBusy ? (
+                <View style={styles.busyBanner}>
+                  <ActivityIndicator size="small" color={colors.primary} />
+                  <Text style={styles.busyBannerText}>
+                    {pendingAction === 'accept'
+                      ? 'Accepting invoice, please wait...'
+                      : pendingAction === 'reject'
+                        ? 'Rejecting invoice, please wait...'
+                        : 'Sending invoice back to Axnol, please wait...'}
+                  </Text>
+                </View>
+              ) : null}
+
               <View style={styles.actionRow}>
                 <TouchableOpacity
                   style={[
                     styles.actionBtn,
                     styles.acceptBtn,
-                    (responding === 'rejected' || sending) && styles.actionBtnDisabled,
+                    isActionBusy && styles.actionBtnDisabled,
                   ]}
                   activeOpacity={0.85}
-                  disabled={!!responding || sending}
+                  disabled={isActionBusy}
                   onPress={() => handleRespond('accepted')}>
-                  <Check size={scale(16)} color="#FFFFFF" strokeWidth={2.8} />
+                  {pendingAction === 'accept' ? (
+                    <ActivityIndicator size="small" color="#FFFFFF" />
+                  ) : (
+                    <Check size={scale(16)} color="#FFFFFF" strokeWidth={2.8} />
+                  )}
                   <Text style={styles.actionBtnText}>
-                    {responding === 'accepted' ? 'Accepting...' : 'Accept'}
+                    {pendingAction === 'accept' ? 'Accepting...' : 'Accept'}
                   </Text>
                 </TouchableOpacity>
                 <TouchableOpacity
                   style={[
                     styles.actionBtn,
                     styles.rejectBtn,
-                    (responding === 'accepted' || sending) && styles.actionBtnDisabled,
+                    isActionBusy && styles.actionBtnDisabled,
                   ]}
                   activeOpacity={0.85}
-                  disabled={!!responding || sending}
+                  disabled={isActionBusy}
                   onPress={() => handleRespond('rejected')}>
-                  <XCircle size={scale(16)} color="#FFFFFF" strokeWidth={2.6} />
+                  {pendingAction === 'reject' ? (
+                    <ActivityIndicator size="small" color="#FFFFFF" />
+                  ) : (
+                    <XCircle size={scale(16)} color="#FFFFFF" strokeWidth={2.6} />
+                  )}
                   <Text style={styles.actionBtnText}>
-                    {responding === 'rejected' ? 'Rejecting...' : 'Reject'}
+                    {pendingAction === 'reject' ? 'Rejecting...' : 'Reject'}
                   </Text>
                 </TouchableOpacity>
               </View>
 
-              <View style={styles.invoiceAction}>
+              <View style={styles.sendBackBox}>
+                <View style={styles.sendBackHeader}>
+                  <Send size={scale(14)} color={colors.primary} strokeWidth={2.2} />
+                  <Text style={styles.sendBackTitle}>Need changes?</Text>
+                </View>
+                <Text style={styles.sendBackText}>
+                  Send this invoice back to Axnol with a remark for revision.
+                </Text>
                 <Button
-                  title={sending ? 'Sending...' : 'Send Back to Axnol'}
+                  title="Send Back to Axnol"
                   variant="outline"
                   onPress={handleSendToAdmin}
-                  disabled={sending || !!responding}
-                  loading={sending}
+                  disabled={isActionBusy}
+                  loading={pendingAction === 'send'}
                   iconLeft={<Send size={scale(16)} color={colors.primary} />}
+                  style={styles.sendBackBtn}
                 />
               </View>
             </View>
@@ -1256,34 +1323,62 @@ const styles = StyleSheet.create({
   },
   itemInfo: {
     flex: 1,
+    minWidth: 0,
+    gap: scale(4),
   },
   itemName: {
-    fontSize: scale(12),
-    fontWeight: '600',
-    color: '#0F172A',
+    fontSize: scale(13.5),
+    fontWeight: '700',
+    color: colors.text,
+    lineHeight: scale(17),
+    letterSpacing: -0.2,
   },
-  itemMeta: {
-    fontSize: scale(10),
-    color: '#64748B',
-    marginTop: scale(3),
+  itemPriceRow: {
+    flexDirection: 'row',
+    alignItems: 'baseline',
+    gap: scale(7),
+    minWidth: 0,
+  },
+  itemLineTotal: {
+    fontSize: scale(15.5),
+    fontWeight: '800',
+    color: colors.primary,
+    letterSpacing: -0.3,
+    flexShrink: 1,
   },
   itemMrp: {
-    fontSize: scale(10),
-    color: '#94A3B8',
+    fontSize: scale(11),
+    fontWeight: '600',
+    color: colors.textMuted,
     textDecorationLine: 'line-through',
-    marginTop: scale(3),
+    flexShrink: 1,
   },
-  itemDiscount: {
-    fontSize: scale(10),
-    fontWeight: '700',
-    color: '#059669',
-    marginTop: scale(3),
+  itemPackInline: {
+    fontSize: scale(10.5),
+    fontWeight: '600',
+    color: colors.textSecondary,
+    flexShrink: 1,
   },
-  itemTotal: {
-    fontSize: scale(12.5),
+  itemSavingsRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    flexWrap: 'wrap',
+    columnGap: scale(5),
+    rowGap: scale(2),
+  },
+  itemSavingsText: {
+    fontSize: scale(10.5),
     fontWeight: '700',
-    color: '#0F172A',
-    marginTop: scale(2),
+    color: colors.success,
+    flexShrink: 1,
+  },
+  itemSavingsSeparator: {
+    color: colors.textMuted,
+    fontWeight: '600',
+  },
+  itemMeta: {
+    fontSize: scale(10.5),
+    color: colors.textMuted,
   },
   emptyItemsText: {
     fontSize: scale(12.5),
@@ -1327,25 +1422,6 @@ const styles = StyleSheet.create({
     fontSize: scale(11),
     fontWeight: '500',
     color: '#64748B',
-  },
-  detailRow: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'flex-start',
-    gap: scale(12),
-    paddingVertical: scale(5),
-  },
-  detailLabel: {
-    fontSize: scale(11.5),
-    fontWeight: '600',
-    color: '#94A3B8',
-  },
-  detailValue: {
-    flex: 1,
-    fontSize: scale(12),
-    fontWeight: '600',
-    color: '#0F172A',
-    textAlign: 'right',
   },
   summaryDivider: {
     height: 1,
@@ -1431,28 +1507,18 @@ const styles = StyleSheet.create({
     fontWeight: '700',
     color: '#FFFFFF',
   },
-  bottomBar: {
-    // position: 'absolute',
-    // left: 0,
-    // right: 0,
-    // bottom: 0,
-    // backgroundColor: '#FFFFFF',
-    // borderTopWidth: 1,
-    // borderTopColor: '#E2E8F0',
-    // paddingHorizontal: spacing.lg,
-    // paddingTop: scale(10),
-  },
   invoiceAction: {
     marginTop: scale(15),
   },
   proformaHeaderCard: {
     flexDirection: 'row',
     alignItems: 'center',
-    padding: scale(12),
-    borderRadius: radius.xl,
-    backgroundColor: colors.primaryDark,
-    marginBottom: scale(10),
+    padding: scale(14),
+    borderRadius: radius.lg,
+    marginBottom: scale(12),
     gap: scale(10),
+    overflow: 'hidden',
+    ...shadows.small,
   },
   proformaHeaderIcon: {
     width: scale(40),
@@ -1527,12 +1593,6 @@ const styles = StyleSheet.create({
   responseStatusTextRejected: {
     color: '#B91C1C',
   },
-  responseInfoValue: {
-    marginTop: scale(8),
-    fontSize: scale(12.5),
-    fontWeight: '600',
-    color: '#475569',
-  },
   responseDetailRow: {
     flexDirection: 'row',
     alignItems: 'flex-start',
@@ -1569,37 +1629,72 @@ const styles = StyleSheet.create({
     color: '#0F172A',
   },
   remarkRule: {
-    fontSize: scale(9.5),
-    fontWeight: '700',
-    color: '#DC2626',
+    fontSize: scale(9),
+    fontWeight: '800',
+    color: colors.primary,
+    letterSpacing: 0.5,
   },
   remarkInput: {
     marginTop: scale(8),
     minHeight: scale(76),
     borderWidth: 1,
-    borderColor: '#CBD5E1',
+    borderColor: '#DCE4EE',
     borderRadius: radius.md,
     paddingHorizontal: scale(12),
     paddingVertical: scale(10),
     fontSize: scale(12.5),
-    color: '#0F172A',
+    color: colors.text,
     backgroundColor: '#FFFFFF',
     textAlignVertical: 'top',
   },
   remarkInputError: {
-    borderColor: '#DC2626',
+    borderColor: colors.danger,
     backgroundColor: '#FEF2F2',
   },
-  remarkErrorText: {
+  remarkErrorRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: scale(5),
     marginTop: scale(5),
+  },
+  remarkErrorText: {
     fontSize: scale(10.5),
     fontWeight: '700',
-    color: '#DC2626',
+    color: colors.danger,
   },
   remarkHint: {
     marginTop: scale(5),
     fontSize: scale(10),
-    color: '#94A3B8',
+    color: colors.textMuted,
+  },
+  responseDivider: {
+    height: 1,
+    backgroundColor: '#E6ECF3',
+    marginTop: scale(16),
+  },
+  responseStepTitle: {
+    marginTop: scale(12),
+    fontSize: scale(11),
+    fontWeight: '800',
+    color: colors.primary,
+    letterSpacing: 0.7,
+    textTransform: 'uppercase',
+  },
+  busyBanner: {
+    marginTop: scale(10),
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: scale(8),
+    paddingHorizontal: scale(12),
+    paddingVertical: scale(10),
+    borderRadius: radius.md,
+    backgroundColor: colors.primaryLight,
+  },
+  busyBannerText: {
+    flex: 1,
+    fontSize: scale(11.5),
+    fontWeight: '700',
+    color: colors.primary,
   },
   actionRow: {
     flexDirection: 'row',
@@ -1608,7 +1703,7 @@ const styles = StyleSheet.create({
   },
   actionBtn: {
     flex: 1,
-    height: scale(46),
+    height: scale(40),
     borderRadius: radius.md,
     flexDirection: 'row',
     alignItems: 'center',
@@ -1616,10 +1711,20 @@ const styles = StyleSheet.create({
     gap: scale(7),
   },
   acceptBtn: {
-    backgroundColor: '#16A34A',
+    backgroundColor: colors.success,
+    shadowColor: colors.success,
+    shadowOffset: { width: 0, height: 3 },
+    shadowOpacity: 0.22,
+    shadowRadius: 5,
+    elevation: 2,
   },
   rejectBtn: {
-    backgroundColor: '#DC2626',
+    backgroundColor: colors.danger,
+    shadowColor: colors.danger,
+    shadowOffset: { width: 0, height: 3 },
+    shadowOpacity: 0.2,
+    shadowRadius: 5,
+    elevation: 2,
   },
   actionBtnDisabled: {
     opacity: 0.55,
@@ -1629,24 +1734,32 @@ const styles = StyleSheet.create({
     fontSize: scale(12.5),
     fontWeight: '800',
   },
-  downloadBtn: {
-    height: scale(48),
-    backgroundColor: colors.primary,
-    borderRadius: radius.sm,
+  sendBackBox: {
+    marginTop: scale(14),
+    padding: scale(12),
+    borderRadius: radius.md,
+    backgroundColor: '#F4F8FC',
+    borderWidth: 1,
+    borderColor: '#DCE7F3',
+  },
+  sendBackHeader: {
     flexDirection: 'row',
     alignItems: 'center',
-    justifyContent: 'center',
-    gap: scale(8),
-    shadowColor: colors.primary,
-    shadowOffset: { width: 0, height: 4 },
-    shadowOpacity: 0.25,
-    shadowRadius: 8,
-    elevation: 3,
+    gap: scale(6),
   },
-  downloadBtnText: {
-    fontSize: scale(14),
-    fontWeight: '700',
-    color: '#FFFFFF',
+  sendBackTitle: {
+    fontSize: scale(11.5),
+    fontWeight: '800',
+    color: colors.primary,
+  },
+  sendBackText: {
+    marginTop: scale(4),
+    fontSize: scale(10.5),
+    lineHeight: scale(16),
+    color: colors.textSecondary,
+  },
+  sendBackBtn: {
+    marginTop: scale(10),
   },
 
   approvalBanner: {

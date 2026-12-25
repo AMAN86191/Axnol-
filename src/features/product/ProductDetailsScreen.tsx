@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import {
   Dimensions,
+  Image,
   KeyboardAvoidingView,
   Linking,
   Platform,
@@ -26,16 +27,14 @@ import {
   FileText,
   Heart,
   ShoppingCart,
+  Tag,
 } from 'lucide-react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { CatalogueStackParamList } from '../../navigation/types';
-import {Image} from 'react-native';
 import CommonHeader from '../../components/ui/CommonHeader';
 import { toast } from '../../components/ui/ToastProvider';
 import { colors, radius, scale, spacing, verticalScale } from '../../theme';
-import { formatPrice } from '../../utils/formatPrice';
 import { getDiscountBadgeLabel, getRateChartId } from '../../utils/productCardData';
-import DiscountBadge from '../../components/ui/DiscountBadge';
 import ProductDetailsSkeleton from './components/ProductDetailsSkeleton';
 import {
   getCartProductMutationKey,
@@ -54,6 +53,35 @@ type Route = RouteProp<CatalogueStackParamList, 'ProductDetails'>;
 const { width: SCREEN_W } = Dimensions.get('window');
 
 const MIN_QUANTITY = 1;
+
+const formatDetailPrice = (value: number): string =>
+  `₹${value.toLocaleString('en-IN', {maximumFractionDigits: 2})}`;
+
+const formatDetailDiscountLabel = (
+  label: string | undefined,
+  originalPrice: number,
+  sellingPrice: number,
+): string | undefined => {
+  const raw = label?.trim() ?? '';
+  const percentMatch = raw.match(/([\d.,]+)\s*%/);
+  if (percentMatch) {
+    return `${Number(percentMatch[1].replace(',', '.'))}% OFF`;
+  }
+  const amountMatch = raw.match(/(?:₹|rs\.?|inr)\s*([\d,.]+)/i);
+  if (amountMatch) {
+    const amount = Number(amountMatch[1].replace(/,/g, ''));
+    if (Number.isFinite(amount) && amount > 0) {
+      return `${formatDetailPrice(amount)} OFF`;
+    }
+  }
+  if (originalPrice > 0 && sellingPrice < originalPrice) {
+    const percentage = Math.round(
+      ((originalPrice - sellingPrice) / originalPrice) * 100,
+    );
+    if (percentage > 0) return `${percentage}% OFF`;
+  }
+  return undefined;
+};
 
 export const ProductDetailsScreen: React.FC = () => {
   const navigation = useNavigation<any>();
@@ -168,7 +196,13 @@ export const ProductDetailsScreen: React.FC = () => {
     const hasDiscount = Number.isFinite(finalPrice) && listPrice > 0 && finalPrice < listPrice;
     const base = src?.rate ?? src?.amount ?? src?.selling_price ?? src?.dealer_price ?? 0;
     const price = hasDiscount ? finalPrice : (Number(listPrice || base) || 0);
-    const discountLabel = hasDiscount ? getDiscountBadgeLabel(src, product) : undefined;
+    const discountLabel = hasDiscount
+      ? formatDetailDiscountLabel(
+          getDiscountBadgeLabel(src, product),
+          listPrice,
+          price,
+        )
+      : undefined;
     const qty = src?.qty ?? src?.quantity;
     const unit = src?.unit ? String(src.unit).trim() : (product?.unit ? String(product.unit).trim() : '');
     const explicitSize = src?.size ?? src?.packSize;
@@ -195,7 +229,16 @@ export const ProductDetailsScreen: React.FC = () => {
           const optionPrice = Number(rawPrice);
           const originalPrice = hasDisc ? listP : undefined;
           const discountLabel = hasDisc
-            ? getDiscountBadgeLabel(rc, (priceInfo as any).discountLabel ? {discount_label: (priceInfo as any).discountLabel} : null)
+            ? formatDetailDiscountLabel(
+                getDiscountBadgeLabel(
+                  rc,
+                  (priceInfo as any).discountLabel
+                    ? {discount_label: (priceInfo as any).discountLabel}
+                    : null,
+                ),
+                listP,
+                Number.isFinite(optionPrice) ? optionPrice : priceInfo.price,
+              )
             : undefined;
           const hasExplicitSize =
             explicitSize !== undefined &&
@@ -315,6 +358,9 @@ export const ProductDetailsScreen: React.FC = () => {
   }, [activeTab, product.description, product.extraInfo, documents.length]);
 
   const totalPrice = product.price * quantity;
+  const hasPriceDiscount = Boolean(mrp && mrp > price);
+  const originalTotal = hasPriceDiscount ? mrp * quantity : 0;
+  const savings = hasPriceDiscount ? Math.max(0, originalTotal - totalPrice) : 0;
   const cartMutationPending = isMutating(
     getCartProductMutationKey({
       id: product.id,
@@ -717,23 +763,28 @@ export const ProductDetailsScreen: React.FC = () => {
               </Text>
               <View style={styles.bottomPriceRow}>
                 <Text style={styles.bottomPrice}>
-                  {product.price > 0 ? formatPrice(totalPrice) : 'On request'}
+                  {product.price > 0 ? formatDetailPrice(totalPrice) : 'On request'}
                 </Text>
-                {mrp && mrp > price ? (
-                  <Text style={styles.bottomMrp}>{formatPrice(mrp * quantity)}</Text>
+                {hasPriceDiscount ? (
+                  <Text style={styles.bottomMrp}>
+                    {formatDetailPrice(originalTotal)}
+                  </Text>
                 ) : null}
               </View>
-              {discountLabel ? (
-                <DiscountBadge label={discountLabel} style={styles.offerPill} size="md" />
+              {hasPriceDiscount && discountLabel && savings > 0 ? (
+                <View style={styles.bottomSavingsRow}>
+                  <Tag
+                    size={scale(11)}
+                    color={colors.success}
+                    strokeWidth={1.9}
+                  />
+                  <Text style={styles.bottomSavingsText}>
+                    {discountLabel}
+                    <Text style={styles.bottomSavingsSeparator}> · </Text>
+                    Save {formatDetailPrice(savings)}
+                  </Text>
+                </View>
               ) : null}
-              {/* {product.price > 0 ? (
-                <Text style={styles.bottomQtyText}>
-                  {quantity} × {formatPrice(product.price)}
-                  {selectedPack || product.unit
-                    ? ` / ${selectedPack || product.unit}`
-                    : ''}
-                </Text>
-              ) : null} */}
             </View>
             <View style={styles.footerQuantity}>
               <Text style={styles.footerQuantityLabel}>Qty</Text>
@@ -1202,7 +1253,7 @@ const styles = StyleSheet.create({
   bottomPriceLabel: {
     fontSize: scale(11),
     fontWeight: '700',
-    color: '#64748B',
+    color: colors.textSecondary,
     marginBottom: scale(2),
   },
   bottomPriceRow: {
@@ -1213,18 +1264,33 @@ const styles = StyleSheet.create({
   bottomPrice: {
     fontSize: scale(19),
     fontWeight: '800',
-    color: '#102A43',
+    color: colors.primary,
     letterSpacing: -0.5,
   },
   bottomMrp: {
     fontSize: scale(12),
     fontWeight: '600',
-    color: '#94A3B8',
+    color: colors.textMuted,
     textDecorationLine: 'line-through',
     marginLeft: scale(6),
   },
-  offerPill: {
-    marginTop: scale(5),
+  bottomSavingsRow: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    gap: scale(5),
+    marginTop: scale(4),
+    flexShrink: 1,
+  },
+  bottomSavingsText: {
+    flexShrink: 1,
+    fontSize: scale(10.5),
+    fontWeight: '700',
+    color: colors.success,
+    lineHeight: scale(15),
+  },
+  bottomSavingsSeparator: {
+    color: colors.textMuted,
+    fontWeight: '600',
   },
   bottomQtyText: {
     fontSize: scale(11),

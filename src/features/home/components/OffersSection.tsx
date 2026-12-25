@@ -1,5 +1,7 @@
 ﻿import React, {useEffect, useRef, useState} from 'react';
 import {
+  Animated,
+  Easing,
   NativeScrollEvent,
   NativeSyntheticEvent,
   ScrollView,
@@ -18,12 +20,11 @@ import {
   Copy,
   Gift,
   Layers,
-  Percent,
   Sparkles,
   Ticket,
 } from 'lucide-react-native';
 import CachedImage from '../../../components/ui/CachedImage';
-import {colors, radius, scale} from '../../../theme';
+import {colors, radius, scale, shadows} from '../../../theme';
 import HomeSectionHeader from './HomeSectionHeader';
 
 export interface OfferItem {
@@ -46,76 +47,6 @@ export interface OfferItem {
   products?: {id: number; name: string}[];
 }
 
-type Theme = {
-  gradient: [string, string];
-  accent: string;
-  pillBg: string;
-  overlay: [string, string, string];
-};
-
-const MODULE_THEMES: Record<string, Theme> = {
-  special_offer: {
-    gradient: ['#0B7ED1', '#083B72'],
-    accent: '#FDE68A',
-    pillBg: 'rgba(255,255,255,0.18)',
-    overlay: ['rgba(4,16,30,0.9)', 'rgba(4,16,30,0.62)', 'rgba(4,16,30,0.1)'],
-  },
-  annual: {
-    gradient: ['#1E3A8A', '#0F172A'],
-    accent: '#FBBF24',
-    pillBg: 'rgba(251,191,36,0.2)',
-    overlay: ['rgba(10,18,44,0.9)', 'rgba(10,18,44,0.6)', 'rgba(10,18,44,0.1)'],
-  },
-  monthly: {
-    gradient: ['#0F766E', '#064E3B'],
-    accent: '#A7F3D0',
-    pillBg: 'rgba(167,243,208,0.2)',
-    overlay: ['rgba(4,40,34,0.9)', 'rgba(4,40,34,0.6)', 'rgba(4,40,34,0.1)'],
-  },
-  stock_clearance: {
-    gradient: ['#EA580C', '#9A3412'],
-    accent: '#FED7AA',
-    pillBg: 'rgba(254,215,170,0.22)',
-    overlay: ['rgba(64,20,4,0.9)', 'rgba(64,20,4,0.6)', 'rgba(64,20,4,0.1)'],
-  },
-};
-
-const COUPON_THEME: Theme = {
-  gradient: ['#0B7ED1', '#073660'],
-  accent: '#FDE68A',
-  pillBg: 'rgba(253,230,138,0.2)',
-  overlay: ['rgba(4,22,44,0.9)', 'rgba(4,22,44,0.62)', 'rgba(4,22,44,0.1)'],
-};
-
-const PERSONAL_THEME: Theme = {
-  gradient: ['#6D28D9', '#3B1D75'],
-  accent: '#E9D5FF',
-  pillBg: 'rgba(233,213,255,0.22)',
-  overlay: ['rgba(30,12,64,0.9)', 'rgba(30,12,64,0.6)', 'rgba(30,12,64,0.1)'],
-};
-
-const FLAT_THEME: Theme = {
-  gradient: ['#0F766E', '#064E3B'],
-  accent: '#A7F3D0',
-  pillBg: 'rgba(167,243,208,0.2)',
-  overlay: ['rgba(4,40,34,0.9)', 'rgba(4,40,34,0.62)', 'rgba(4,40,34,0.1)'],
-};
-
-const DEFAULT_THEME: Theme = {
-  gradient: ['#0A4D8C', '#073660'],
-  accent: '#FDE68A',
-  pillBg: 'rgba(255,255,255,0.18)',
-  overlay: ['rgba(4,22,44,0.9)', 'rgba(4,22,44,0.62)', 'rgba(4,22,44,0.1)'],
-};
-
-const getTheme = (o: OfferItem): Theme => {
-  if (o.module && MODULE_THEMES[o.module]) return MODULE_THEMES[o.module];
-  if (o.is_coupon) return COUPON_THEME;
-  if (o.is_personal) return PERSONAL_THEME;
-  if (o.value_type === 'flat') return FLAT_THEME;
-  return DEFAULT_THEME;
-};
-
 const money = (v?: number | string | null) => {
   const n = Number(v);
   return Number.isFinite(n)
@@ -123,11 +54,13 @@ const money = (v?: number | string | null) => {
     : String(v ?? '');
 };
 
-const headlineText = (o: OfferItem) => {
-  if (o.label && String(o.label).trim()) return String(o.label).trim();
+const discountText = (o: OfferItem) => {
   const val = money(o.value);
-  if (!val) return 'Special Offer';
-  return o.value_type === 'flat' ? `₹ ${val} off` : `${val}% off`;
+  if (val) {
+    return o.value_type === 'flat' ? `₹${val} OFF` : `${val}% OFF`;
+  }
+  const label = o.label?.trim();
+  return label ? label.toUpperCase() : 'SPECIAL OFFER';
 };
 
 const formatDate = (v?: string) => {
@@ -144,6 +77,11 @@ const validityText = (o: OfferItem) => {
   if (end) return `Till ${end}`;
   if (start) return `From ${start}`;
   return '';
+};
+
+const expiryText = (o: OfferItem) => {
+  const end = formatDate(o.ends_at);
+  return end ? `Till ${end}` : validityText(o);
 };
 
 const appliesText = (o: OfferItem) => {
@@ -172,20 +110,39 @@ const badgeText = (o: OfferItem) =>
 
 const OfferCard: React.FC<{offer: OfferItem}> = ({offer}) => {
   const [copied, setCopied] = useState(false);
-  const theme = getTheme(offer);
-  const valid = validityText(offer);
+  const copyTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const expiry = expiryText(offer);
   const hasMin =
     offer.min_order_amount != null && String(offer.min_order_amount) !== '';
   const hasCode = Boolean(offer.is_coupon && offer.code);
-  const isFlat = offer.value_type === 'flat';
   const showBanner = Boolean(offer.banner_url);
+
+  useEffect(
+    () => () => {
+      if (copyTimer.current) {
+        clearTimeout(copyTimer.current);
+      }
+    },
+    [],
+  );
 
   const handleCopy = () => {
     if (!offer.code) return;
     Clipboard.setString(offer.code);
     setCopied(true);
-    setTimeout(() => setCopied(false), 1600);
+    if (copyTimer.current) {
+      clearTimeout(copyTimer.current);
+    }
+    copyTimer.current = setTimeout(() => setCopied(false), 1600);
   };
+
+  const badgeIcon = offer.is_coupon ? (
+    <Ticket size={scale(10)} color="#FFFFFF" strokeWidth={2.3} />
+  ) : offer.is_personal ? (
+    <Gift size={scale(10)} color="#FFFFFF" strokeWidth={2.3} />
+  ) : (
+    <Sparkles size={scale(10)} color="#FFFFFF" strokeWidth={2.3} />
+  );
 
   return (
     <View style={styles.cardShadow}>
@@ -194,10 +151,11 @@ const OfferCard: React.FC<{offer: OfferItem}> = ({offer}) => {
           <CachedImage
             uri={offer.banner_url}
             style={styles.banner}
+            resizeMode="cover"
           />
         ) : (
           <LinearGradient
-            colors={theme.gradient}
+            colors={[colors.primary, colors.primaryDark]}
             start={{x: 0, y: 0}}
             end={{x: 1, y: 1}}
             style={styles.banner}
@@ -206,103 +164,104 @@ const OfferCard: React.FC<{offer: OfferItem}> = ({offer}) => {
 
         <LinearGradient
           pointerEvents="none"
-          colors={theme.overlay}
-          locations={[0, 0.52, 1]}
-          start={{x: 0, y: 1}}
-          end={{x: 1, y: 0}}
+          colors={[
+            'rgba(7,24,44,0.72)',
+            'rgba(7,24,44,0.54)',
+            'rgba(7,24,44,0.84)',
+          ]}
+          locations={[0, 0.48, 1]}
+          start={{x: 0, y: 0}}
+          end={{x: 0, y: 1}}
           style={styles.overlay}
         />
 
         <View style={styles.content}>
           <View style={styles.topRow}>
-            <View style={[styles.badge, {backgroundColor: theme.pillBg}]}>
-              {offer.is_coupon ? (
-                <Ticket size={scale(10)} color={theme.accent} strokeWidth={2.4} />
-              ) : offer.is_personal ? (
-                <Gift size={scale(10)} color={theme.accent} strokeWidth={2.4} />
-              ) : (
-                <Sparkles size={scale(10)} color={theme.accent} strokeWidth={2.4} />
-              )}
-              <Text style={[styles.badgeText, {color: theme.accent}]}>
+            <View style={styles.typeBadge}>
+              {badgeIcon}
+              <Text style={styles.typeBadgeText} numberOfLines={1}>
                 {badgeText(offer)}
               </Text>
             </View>
-            {valid ? (
-              <View style={styles.validityPill}>
+            {expiry ? (
+              <View style={styles.expiryBadge}>
                 <CalendarDays
-                  size={scale(9.5)}
+                  size={scale(10)}
                   color="rgba(255,255,255,0.92)"
                   strokeWidth={2.2}
                 />
-                <Text style={styles.validityText} numberOfLines={1}>
-                  {formatDate(offer.ends_at) || valid}
+                <Text style={styles.expiryText} numberOfLines={1}>
+                  {expiry}
                 </Text>
               </View>
             ) : null}
           </View>
 
-          <Text style={styles.headline} numberOfLines={1}>
-            {headlineText(offer)}
-          </Text>
-          <Text style={styles.offerName} numberOfLines={1}>
-            {offer.name || 'Exclusive Offer'}
-          </Text>
-
-          <View style={styles.scopeRow}>
-            <Layers
-              size={scale(10)}
-              color="rgba(255,255,255,0.85)"
-              strokeWidth={2.2}
-            />
-            <Text style={styles.scopeText} numberOfLines={1}>
-              {appliesText(offer)}
+          <View style={styles.middle}>
+            <Text style={styles.discount} numberOfLines={1}>
+              {discountText(offer)}
             </Text>
+            <Text style={styles.title} numberOfLines={2}>
+              {offer.name || 'Exclusive Offer'}
+            </Text>
+            {/* <View style={styles.scopeRow}>
+              <Layers
+                size={scale(10)}
+                color="rgba(255,255,255,0.8)"
+                strokeWidth={2.2}
+              />
+              <Text style={styles.scopeText} numberOfLines={2}>
+                {appliesText(offer)}
+              </Text>
+            </View> */}
           </View>
 
-          <View style={styles.perforation}>
-            <View style={[styles.notch, styles.notchLeft]} />
-            <View style={styles.dashLine} />
-            <View style={[styles.notch, styles.notchRight]} />
-          </View>
+          <View style={styles.divider} />
 
-          <View style={styles.footerRow}>
+          <View style={styles.bottomRow}>
+            <View style={styles.minPill}>
+              <BadgePercent
+                size={scale(10)}
+                color="#FFFFFF"
+                strokeWidth={2.2}
+              />
+              <Text style={styles.minText} numberOfLines={1}>
+                {hasMin ? `Min. ₹${money(offer.min_order_amount)}` : 'No min. order'}
+              </Text>
+            </View>
+
             {hasCode ? (
               <TouchableOpacity
-                style={styles.codePill}
+                style={[styles.codePill, copied && styles.codePillCopied]}
                 activeOpacity={0.8}
+                accessibilityRole="button"
+                accessibilityLabel={`Copy coupon code ${offer.code}`}
                 onPress={handleCopy}>
                 <Text style={styles.codeText} numberOfLines={1}>
                   {offer.code}
                 </Text>
                 {copied ? (
-                  <Check size={scale(11)} color="#FFFFFF" strokeWidth={2.8} />
+                  <Check
+                    size={scale(11)}
+                    color={colors.success}
+                    strokeWidth={2.8}
+                  />
                 ) : (
-                  <Copy size={scale(10)} color="#FFFFFF" strokeWidth={2.4} />
+                  <Copy
+                    size={scale(10)}
+                    color={colors.primary}
+                    strokeWidth={2.4}
+                  />
                 )}
               </TouchableOpacity>
             ) : (
-              <View style={styles.minPill}>
-                {isFlat ? (
-                  <BadgePercent
-                    size={scale(10)}
-                    color={colors.primary}
-                    strokeWidth={2.3}
-                  />
-                ) : (
-                  <Percent
-                    size={scale(10)}
-                    color={colors.primary}
-                    strokeWidth={2.3}
-                  />
-                )}
-                <Text style={styles.minText} numberOfLines={1}>
-                  {hasMin ? `Min. ₹${money(offer.min_order_amount)}` : 'No min. order'}
+              <View style={styles.autoPill}>
+                <Check size={scale(10)} color="#FFFFFF" strokeWidth={2.6} />
+                <Text style={styles.autoText} numberOfLines={1}>
+                  Auto-applied
                 </Text>
               </View>
             )}
-            <Text style={styles.footerHint} numberOfLines={1}>
-              {hasCode ? (copied ? 'Copied!' : 'Tap to copy') : 'Auto-applied'}
-            </Text>
           </View>
         </View>
       </View>
@@ -313,16 +272,29 @@ const OfferCard: React.FC<{offer: OfferItem}> = ({offer}) => {
 export const OffersSection: React.FC<{offers: OfferItem[]}> = ({offers}) => {
   const {width: windowWidth} = useWindowDimensions();
   const cardWidth = Math.max(0, windowWidth - scale(28));
+  const step = cardWidth + scale(12);
   const scrollRef = useRef<ScrollView>(null);
   const activeIndex = useRef(0);
   const [page, setPage] = useState(0);
   const [paused, setPaused] = useState(false);
+  const indicatorWidth = useRef(new Animated.Value(scale(18))).current;
 
   useEffect(() => {
     activeIndex.current = 0;
     setPage(0);
+    setPaused(false);
     scrollRef.current?.scrollTo({x: 0, animated: false});
   }, [offers.length, cardWidth]);
+
+  useEffect(() => {
+    indicatorWidth.setValue(scale(6));
+    Animated.timing(indicatorWidth, {
+      toValue: scale(18),
+      duration: 240,
+      easing: Easing.out(Easing.cubic),
+      useNativeDriver: false,
+    }).start();
+  }, [page, indicatorWidth]);
 
   useEffect(() => {
     if (offers.length < 2 || paused) return;
@@ -330,25 +302,37 @@ export const OffersSection: React.FC<{offers: OfferItem[]}> = ({offers}) => {
       const next = (activeIndex.current + 1) % offers.length;
       activeIndex.current = next;
       setPage(next);
-      scrollRef.current?.scrollTo({x: next * (cardWidth + scale(12)), animated: true});
+      scrollRef.current?.scrollTo({x: next * step, animated: true});
     }, 4500);
     return () => clearInterval(timer);
-  }, [offers.length, cardWidth, paused]);
+  }, [offers.length, step, paused]);
 
   const handleScrollEnd = (event: NativeSyntheticEvent<NativeScrollEvent>) => {
-    const next = Math.max(
-      0,
-      Math.min(
-        offers.length - 1,
-        Math.round(event.nativeEvent.contentOffset.x / (cardWidth + scale(12))),
-      ),
-    );
+    const next =
+      step > 0
+        ? Math.max(
+            0,
+            Math.min(
+              offers.length - 1,
+              Math.round(event.nativeEvent.contentOffset.x / step),
+            ),
+          )
+        : 0;
     activeIndex.current = next;
     setPage(next);
     setPaused(false);
   };
 
+  const goTo = (index: number) => {
+    if (index < 0 || index >= offers.length) return;
+    activeIndex.current = index;
+    setPage(index);
+    setPaused(false);
+    scrollRef.current?.scrollTo({x: index * step, animated: true});
+  };
+
   if (!offers.length) return null;
+
   return (
     <View>
       <HomeSectionHeader title="Offers For You" />
@@ -356,7 +340,7 @@ export const OffersSection: React.FC<{offers: OfferItem[]}> = ({offers}) => {
         ref={scrollRef}
         horizontal
         decelerationRate="fast"
-        snapToInterval={cardWidth + scale(12)}
+        snapToInterval={step}
         snapToAlignment="start"
         showsHorizontalScrollIndicator={false}
         contentContainerStyle={styles.row}
@@ -374,10 +358,20 @@ export const OffersSection: React.FC<{offers: OfferItem[]}> = ({offers}) => {
           style={styles.pagination}
           accessibilityLabel={`Offer ${page + 1} of ${offers.length}`}>
           {offers.map((offer, index) => (
-            <View
+            <TouchableOpacity
               key={String(offer.id ?? index)}
-              style={[styles.dot, index === page && styles.activeDot]}
-            />
+              activeOpacity={0.8}
+              hitSlop={{top: 8, bottom: 8, left: 4, right: 4}}
+              onPress={() => goTo(index)}
+              style={styles.dotHit}>
+              {index === page ? (
+                <Animated.View
+                  style={[styles.dot, styles.activeDot, {width: indicatorWidth}]}
+                />
+              ) : (
+                <View style={styles.dot} />
+              )}
+            </TouchableOpacity>
           ))}
         </View>
       ) : null}
@@ -388,41 +382,43 @@ export const OffersSection: React.FC<{offers: OfferItem[]}> = ({offers}) => {
 const styles = StyleSheet.create({
   row: {
     gap: scale(12),
-    paddingBottom: scale(3),
-    paddingTop: scale(2),
+    // paddingBottom: scale(3),
+    // paddingTop: scale(2),
   },
   pagination: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
-    gap: scale(5),
-    marginTop: scale(9),
+    gap: scale(4),
+    marginTop: scale(4),
+  },
+  dotHit: {
+    paddingVertical: scale(4),
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   dot: {
-    width: scale(5),
-    height: scale(5),
+    width: scale(6),
+    height: scale(6),
     borderRadius: scale(3),
-    backgroundColor: '#CBD5E1',
+    backgroundColor: 'rgba(10,77,140,0.24)',
   },
   activeDot: {
-    width: scale(18),
+    height: scale(6),
+    borderRadius: scale(3),
     backgroundColor: colors.primary,
   },
   cardShadow: {
     width: '100%',
-    borderRadius: radius.lg,
-    backgroundColor: '#FFFFFF',
-    shadowColor: '#102A43',
-    shadowOffset: {width: 0, height: 7},
-    shadowOpacity: 0.17,
-    shadowRadius: 13,
-    elevation: 5,
+    borderRadius: scale(20),
+    backgroundColor: colors.surface,
+    ...shadows.small,
   },
   cardClip: {
-    borderRadius: radius.lg,
+    borderRadius: scale(20),
     overflow: 'hidden',
     borderWidth: StyleSheet.hairlineWidth,
-    borderColor: 'rgba(255,255,255,0.28)',
+    borderColor: 'rgba(255,255,255,0.18)',
   },
   banner: {
     ...StyleSheet.absoluteFillObject,
@@ -431,134 +427,144 @@ const styles = StyleSheet.create({
     ...StyleSheet.absoluteFillObject,
   },
   content: {
-    minHeight: scale(214),
-    paddingHorizontal: scale(19),
-    paddingTop: scale(17),
+    // height: scale(228),
+    paddingHorizontal: scale(18),
+    paddingTop: scale(16),
     paddingBottom: scale(15),
+    justifyContent: 'space-between',
   },
   topRow: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    gap: scale(6),
+    gap: scale(8),
   },
-  badge: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: scale(4),
-    paddingHorizontal: scale(8),
-    paddingVertical: scale(4),
-    borderRadius: radius.pill,
-  },
-  badgeText: {
-    fontSize: scale(9.5),
-    fontWeight: '800',
-    letterSpacing: 0.2,
-  },
-  validityPill: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: scale(3),
-    backgroundColor: 'rgba(0,0,0,0.22)',
-    paddingHorizontal: scale(7),
-    paddingVertical: scale(4),
-    borderRadius: radius.pill,
-  },
-  validityText: {
-    fontSize: scale(9),
-    fontWeight: '600',
-    color: 'rgba(255,255,255,0.92)',
-  },
-  headline: {
-    fontSize: scale(34),
-    fontWeight: '900',
-    letterSpacing: -0.7,
-    marginTop: scale(20),
-    lineHeight: scale(37),
-    color: '#FFFFFF',
-  },
-  offerName: {
-    fontSize: scale(13.5),
-    fontWeight: '700',
-    color: 'rgba(255,255,255,0.94)',
-    marginTop: scale(2),
-  },
-  scopeRow: {
+  typeBadge: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: scale(5),
-    marginTop: scale(12),
+    flexShrink: 1,
+    backgroundColor: 'rgba(255,255,255,0.18)',
+    borderWidth: 1,
+    borderColor: 'rgba(255,255,255,0.22)',
+    borderRadius: radius.pill,
+    paddingHorizontal: scale(9),
+    paddingVertical: scale(4),
+  },
+  typeBadgeText: {
+    fontSize: scale(9.5),
+    fontWeight: '700',
+    color: '#FFFFFF',
+    letterSpacing: 0.3,
+  },
+  expiryBadge: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: scale(4),
+    flexShrink: 1,
+    backgroundColor: 'rgba(7,24,44,0.28)',
+    borderRadius: radius.pill,
+    paddingHorizontal: scale(8),
+    paddingVertical: scale(4),
+  },
+  expiryText: {
+    fontSize: scale(9.5),
+    fontWeight: '600',
+    color: 'rgba(255,255,255,0.92)',
+  },
+  middle: {
+    flex: 1,
+    justifyContent: 'center',
+    paddingVertical: scale(6),
+  },
+  discount: {
+    fontSize: scale(28),
+    fontWeight: '800',
+    lineHeight: scale(38),
+    letterSpacing: -0.8,
+    color: '#FFFFFF',
+  },
+  title: {
+    fontSize: scale(13),
+    fontWeight: '700',
+    lineHeight: scale(19),
+    color: 'rgba(255,255,255,0.96)',
+    marginTop: scale(4),
+  },
+  scopeRow: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    gap: scale(5),
+    marginTop: scale(8),
   },
   scopeText: {
     flex: 1,
-    fontSize: scale(10),
+    fontSize: scale(10.5),
+    lineHeight: scale(15),
     fontWeight: '500',
-    color: 'rgba(255,255,255,0.85)',
+    color: 'rgba(255,255,255,0.82)',
   },
-  perforation: {
-    height: scale(1),
-    marginTop: scale(12),
-    marginBottom: scale(10),
-    marginHorizontal: -scale(19),
-    flexDirection: 'row',
-    alignItems: 'center',
+  divider: {
+    height: 1,
+    backgroundColor: 'rgba(255,255,255,0.22)',
+    marginBottom: scale(11),
   },
-  notch: {
-    width: scale(12),
-    height: scale(12),
-    borderRadius: scale(6),
-    backgroundColor: '#F8FAFC',
-  },
-  notchLeft: {marginLeft: -scale(6)},
-  notchRight: {marginRight: -scale(6)},
-  dashLine: {
-    flex: 1,
-    borderBottomWidth: 1,
-    borderBottomColor: 'rgba(255,255,255,0.4)',
-    borderStyle: 'dashed',
-  },
-  footerRow: {
+  bottomRow: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    gap: scale(6),
+    gap: scale(8),
+  },
+  minPill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: scale(5),
+    flexShrink: 1,
+    backgroundColor: 'rgba(255,255,255,0.16)',
+    borderWidth: 1,
+    borderColor: 'rgba(255,255,255,0.2)',
+    borderRadius: radius.pill,
+    paddingHorizontal: scale(9),
+    paddingVertical: scale(6),
+  },
+  minText: {
+    fontSize: scale(9.5),
+    fontWeight: '700',
+    color: '#FFFFFF',
   },
   codePill: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: scale(6),
-    backgroundColor: 'rgba(255,255,255,0.2)',
-    borderWidth: 1,
-    borderStyle: 'dashed',
-    borderColor: 'rgba(255,255,255,0.7)',
-    paddingHorizontal: scale(9),
-    paddingVertical: scale(5),
-    borderRadius: radius.sm,
+    flexShrink: 1,
+    backgroundColor: 'rgba(255,255,255,0.94)',
+    borderRadius: radius.pill,
+    paddingHorizontal: scale(10),
+    paddingVertical: scale(6),
+  },
+  codePillCopied: {
+    backgroundColor: colors.successLight,
   },
   codeText: {
-    fontSize: scale(11),
-    fontWeight: '900',
-    letterSpacing: 0.6,
-    color: '#FFFFFF',
+    fontSize: scale(10.5),
+    fontWeight: '800',
+    letterSpacing: 0.4,
+    color: colors.primaryDark,
   },
-  minPill: {
+  autoPill: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: scale(4),
-    backgroundColor: '#FFFFFF',
-    paddingHorizontal: scale(8),
-    paddingVertical: scale(5),
+    flexShrink: 1,
+    backgroundColor: 'rgba(255,255,255,0.16)',
     borderRadius: radius.pill,
+    paddingHorizontal: scale(9),
+    paddingVertical: scale(6),
   },
-  minText: {
+  autoText: {
     fontSize: scale(9.5),
-    fontWeight: '800',
-    color: colors.primary,
-  },
-  footerHint: {
-    fontSize: scale(9),
     fontWeight: '700',
-    color: 'rgba(255,255,255,0.85)',
+    color: 'rgba(255,255,255,0.94)',
   },
 });
 

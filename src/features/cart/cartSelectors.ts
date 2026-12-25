@@ -13,6 +13,7 @@ export interface CartTotals {
   gstRate: number;
   gstAmount: number;
   total: number;
+  couponCode: string | null;
 }
 
 export const selectCartItems = (state: RootState): CartItem[] =>
@@ -58,6 +59,7 @@ export const selectCartTotals = createSelector(
       gstRate,
       gstAmount,
       total,
+      couponCode: summary?.couponCode ?? null,
     };
   },
 );

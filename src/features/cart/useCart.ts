@@ -24,7 +24,11 @@ import {getProductById, ProductApi} from '../../api/ProductProvider';
 import {toast} from '../../components/ui/ToastProvider';
 import {useAppNotification} from '../../components/ui/NotificationProvider';
 import {getNetworkErrorKind, getNetworkErrorMessage} from '../../utils/apiError';
-import {getDiscountBadgeLabel, getRateChartId} from '../../utils/productCardData';
+import {
+  formatDiscountLabel,
+  getDiscountBadgeLabel,
+  getRateChartId,
+} from '../../utils/productCardData';
 
 interface RateChartMeta {
   name?: string;
@@ -215,7 +219,11 @@ const mapApiCartItem = (item: any): CartItem => {
   const mrpValue = Number(rawMrp);
   const mrp =
     originalPrice ?? (Number.isFinite(mrpValue) && mrpValue > price ? mrpValue : undefined);
-  const discountLabel = getDiscountBadgeLabel(rateChart, item, product);
+  const discountLabel =
+    getDiscountBadgeLabel(rateChart, item, product) ??
+    (originalPrice
+      ? formatDiscountLabel(undefined, originalPrice, price)
+      : undefined);
   const unit =
     item?.unit ??
     rateChart?.unit ??
@@ -336,6 +344,10 @@ const parseCartResponse = (
     gstRate: toOptionalNumber(cartData.gst_rate),
     gstAmount: toOptionalNumber(cartData.gst_amount),
     grandTotal: toOptionalNumber(cartData.grand_total),
+    couponCode:
+      typeof cartData.coupon_code === 'string' && cartData.coupon_code.trim()
+        ? cartData.coupon_code.trim()
+        : null,
   };
   const hasSummary = Object.values(summary).some(value => value !== undefined);
 
@@ -393,6 +405,32 @@ export const useCart = () => {
         dispatch(setCartLoading(true));
         const res = await getCart(force);
         const cartResponse = parseCartResponse(res);
+        if (cartResponse.summary) {
+          const s = cartResponse.summary;
+          const lineTotalSum = (cartResponse.items ?? []).reduce(
+            (sum, item: any) =>
+              sum + Number(item.line_total ?? item.lineTotal ?? 0),
+            0,
+          );
+          const computedGst =
+            Math.round(
+              ((s.totalPrice ?? 0) * (s.gstRate ?? 18) + Number.EPSILON) * 100,
+            ) / 100;
+          console.log('[Cart Calculation Check]', {
+            couponCode: s.couponCode ?? null,
+            lineTotalSum,
+            totalPrice: s.totalPrice,
+            discountTotal: s.discountTotal,
+            gstRate: s.gstRate,
+            gstAmount: s.gstAmount,
+            computedGst,
+            computedGrandTotal:
+              Math.round(
+                ((s.totalPrice ?? 0) + (s.gstAmount ?? computedGst)) * 100,
+              ) / 100,
+            grandTotal: s.grandTotal,
+          });
+        }
         const mappedItems = (cartResponse.items ?? []).map(mapApiCartItem);
         const enrichedItems = await enrichCartItems(mappedItems);
         dispatch(

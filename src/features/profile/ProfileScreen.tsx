@@ -13,6 +13,7 @@ import { useNavigation } from '@react-navigation/native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import {
   Building2,
+  MapPin,
   ChevronRight,
   HelpCircle,
   KeyRound,
@@ -162,6 +163,12 @@ export const ProfileScreen: React.FC = () => {
   };
 
   const MENU_ITEMS: MenuItem[] = [
+    {
+      title: 'Saved Addresses',
+      subtitle: 'Manage your delivery addresses',
+      icon: MapPin,
+      onPress: () => navigation.navigate('Addresses'),
+    },
     {
       title: 'Change Password',
       subtitle: 'Update your login password',

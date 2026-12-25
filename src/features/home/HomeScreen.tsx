@@ -74,7 +74,7 @@ export const HomeScreen: React.FC = () => {
   const productsLoadingRef = useRef(false);
   const productsPageRef = useRef(1);
   const productsLastPageRef = useRef<number | null>(null);
-  const loadMoreProductsRef = useRef<() => void>(() => {});
+  const loadMoreProductsRef = useRef<() => void>(() => { });
 
   const fetchData = useCallback(
     async (options: {
@@ -432,7 +432,7 @@ export const HomeScreen: React.FC = () => {
               navigation.navigate('IndustryDetails', {
                 industryId: ind.id,
                 industryTitle: ind.name,
-                industrybrochure:ind.brochure_url
+                industrybrochure: ind.brochure_url
               })
             }
           />
@@ -472,7 +472,7 @@ export const HomeScreen: React.FC = () => {
             errorMessage={productsErrorMessage}
             onRetry={retryProducts}
             onSeeAll={() => openAllProducts()}
-     
+
             onPress={openProduct}
           />
           {isLoadingMoreProducts ? (

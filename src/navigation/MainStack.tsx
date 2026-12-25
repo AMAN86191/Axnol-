@@ -12,6 +12,8 @@ import PrivacyPolicyScreen from '../features/legal/PrivacyPolicyScreen';
 import ContractsScreen from '../features/contract/screens/ContractsScreen';
 import ContractDetailsScreen from '../features/contract/screens/ContractDetailsScreen';
 import ContractPdfScreen from '../features/contract/screens/ContractPdfScreen';
+import AddressesScreen from '../features/profile/AddressesScreen';
+import AddressFormScreen from '../features/profile/AddressFormScreen';
 import {MainStackParamList} from './types';
 
 const Stack = createNativeStackNavigator<MainStackParamList>();
@@ -31,6 +33,8 @@ export const MainStack: React.FC = () => {
       <Stack.Screen name="Contracts" component={ContractsScreen} />
       <Stack.Screen name="ContractDetails" component={ContractDetailsScreen} />
       <Stack.Screen name="ContractPdf" component={ContractPdfScreen} />
+      <Stack.Screen name="Addresses" component={AddressesScreen} />
+      <Stack.Screen name="AddressForm" component={AddressFormScreen} />
     </Stack.Navigator>
   );
 };

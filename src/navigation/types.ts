@@ -130,6 +130,8 @@ export type ProfileStackParamList = {
   PricingRequests: undefined;
   ContactUs: undefined;
   About: undefined;
+  Addresses: undefined;
+  AddressForm: {address?: import('../api/AddressProvider').DeliveryAddress} | undefined;
 };
 
 export type MainDrawerParamList = {
@@ -149,6 +151,8 @@ export type MainStackParamList = {
   Contracts: undefined;
   ContractDetails: {contractId: number | string};
   ContractPdf: {url: string; title?: string};
+  Addresses: undefined;
+  AddressForm: {address?: import('../api/AddressProvider').DeliveryAddress} | undefined;
 };
 
 export type RootStackParamList = {
