@@ -65,35 +65,16 @@ import {
 } from './orderUtils';
 import Button from '../../components/ui/Button';
 import { toast } from '../../components/ui/ToastProvider';
+import {
+  formatDiscountLabel,
+  getDiscountBadgeLabel,
+} from '../../utils/productCardData';
 
 type Route = RouteProp<OrdersStackParamList, 'OrderDetails'>;
 type Nav = NativeStackNavigationProp<OrdersStackParamList, 'OrderDetails'>;
 
 const formatOrderPrice = (value: number): string =>
   `₹${value.toLocaleString('en-IN', { maximumFractionDigits: 2 })}`;
-
-const formatDiscountLabel = (
-  label: string | null | undefined,
-  originalPrice: number,
-  sellingPrice: number,
-): string => {
-  const rawLabel = label?.trim() ?? '';
-  const percentMatch = rawLabel.match(/([\d.,]+)\s*%/);
-  if (percentMatch) {
-    return `${Number(percentMatch[1].replace(',', '.'))}% OFF`;
-  }
-
-  const amountMatch = rawLabel.match(/(?:₹|rs\.?|inr)\s*([\d,.]+)/i);
-  if (amountMatch) {
-    const amount = Number(amountMatch[1].replace(/,/g, ''));
-    if (Number.isFinite(amount) && amount > 0) {
-      return `${formatOrderPrice(amount)} OFF`;
-    }
-  }
-
-  const percentage = Math.round(((originalPrice - sellingPrice) / originalPrice) * 100);
-  return `${percentage}% OFF`;
-};
 
 type TimelineState = 'completed' | 'current' | 'upcoming' | 'cancelled';
 
@@ -422,9 +403,10 @@ export const OrderDetailsScreen: React.FC = () => {
   const extraDiscountAmount =
     summary?.extra_discount ?? order.extraDiscount?.amount ?? 0;
   const totalSavings = summary?.total_savings ?? 0;
-  const extraDiscountSuffix = order.couponCode
-    ? ` (${order.couponCode})`
-    : order.extraDiscount?.type === 'percent' && order.extraDiscount?.value
+  const taxableAmount = summary?.taxable_amount ?? order.subtotal;
+  const roundOff = summary?.round_off ?? 0;
+  const extraDiscountSuffix =
+    order.extraDiscount?.type === 'percent' && order.extraDiscount?.value
       ? ` (${order.extraDiscount.value}%)`
       : '';
   const totalQty = getOrderQty(order);
@@ -616,7 +598,7 @@ export const OrderDetailsScreen: React.FC = () => {
             <View style={styles.heroItemsPill}>
               <Package size={scale(10.5)} color="#FFFFFF" strokeWidth={1.5} />
               <Text style={styles.heroItemsText}>
-                {order.items.length} item{order.items.length === 1 ? '' : 's'}
+                {totalQty} item{totalQty === 1 ? '' : 's'}
               </Text>
             </View>
           </View>
@@ -646,89 +628,97 @@ export const OrderDetailsScreen: React.FC = () => {
             {order.items.length === 0 ? (
               <Text style={styles.emptyItemsText}>No items in this order.</Text>
             ) : (
-              order.items.map((item, index) => {
-                const lineTotal =
-                  item.lineTotal || item.unitPrice * item.qty;
-                const originalUnitPrice = Number(item.originalPrice ?? 0);
-                const hasDiscount =
-                  Number.isFinite(originalUnitPrice) &&
-                  originalUnitPrice > Number(item.unitPrice);
-                const originalLineTotal = hasDiscount
-                  ? originalUnitPrice * item.qty
-                  : 0;
-                const savings = hasDiscount
-                  ? Math.max(0, originalLineTotal - lineTotal)
-                  : 0;
-                const discountLabel = hasDiscount
-                  ? formatDiscountLabel(
-                      item.discountLabel,
-                      originalUnitPrice,
-                      Number(item.unitPrice),
-                    )
-                  : undefined;
-                const packLabel = item.size || item.unit;
-                return (
-                  <View
-                    key={`${item.productId}-${item.rateChartId ?? index}`}
-                    style={[styles.itemRow, index > 0 && styles.rowDivider]}>
-                    <View style={styles.itemImgWrap}>
-                      <Image
-                        source={{ uri: item.image }}
-                        style={styles.itemImg}
-                        resizeMode="contain"
-                      />
-                    </View>
-                    <View style={styles.itemInfo}>
-                      <Text style={styles.itemName} numberOfLines={2}>
-                        {item.productName}
-                      </Text>
-                      <View style={styles.itemPriceRow}>
-                        <Text style={styles.itemLineTotal} numberOfLines={1}>
-                          {formatOrderPrice(lineTotal)}
+              <View style={styles.itemsList}>
+                {order.items.map((item, index) => {
+                  const lineTotal =
+                    item.lineTotal || item.unitPrice * item.qty;
+                  const originalUnitPrice = Number(item.originalPrice ?? 0);
+                  const hasDiscount =
+                    Number.isFinite(originalUnitPrice) &&
+                    originalUnitPrice > Number(item.unitPrice);
+                  const originalLineTotal = hasDiscount
+                    ? originalUnitPrice * item.qty
+                    : 0;
+                  const savings = hasDiscount
+                    ? Math.max(0, originalLineTotal - lineTotal)
+                    : 0;
+                  const rawDiscountLabel = item.discountParts?.length
+                    ? getDiscountBadgeLabel({
+                        discount_parts: item.discountParts,
+                      })
+                    : item.discountLabel;
+                  const discountLabel = hasDiscount
+                    ? formatDiscountLabel(
+                        rawDiscountLabel ?? undefined,
+                        originalUnitPrice,
+                        Number(item.unitPrice),
+                      )?.toUpperCase()
+                    : undefined;
+                  const packLabel = item.size || item.unit;
+                  return (
+                    <View
+                      key={`${item.productId}-${item.rateChartId ?? index}`}
+                      style={styles.itemCard}>
+                      <View style={styles.itemImgWrap}>
+                        <Image
+                          source={{ uri: item.image }}
+                          style={styles.itemImg}
+                          resizeMode="contain"
+                        />
+                      </View>
+                      <View style={styles.itemInfo}>
+                        <Text style={styles.itemName} numberOfLines={1}>
+                          {item.productName}
                         </Text>
-                        {hasDiscount ? (
-                          <Text style={styles.itemMrp} numberOfLines={1}>
-                            {formatOrderPrice(originalLineTotal)}
+                        <View style={styles.itemPriceRow}>
+                          <Text style={styles.itemLineTotal} numberOfLines={1}>
+                            {formatOrderPrice(lineTotal)}
                           </Text>
-                        ) : null}
-                        {packLabel ? (
+                          {hasDiscount ? (
+                            <Text style={styles.itemMrp} numberOfLines={1}>
+                              {formatOrderPrice(originalLineTotal)}
+                            </Text>
+                          ) : null}
+                          {packLabel ? (
                           <Text style={styles.itemPackInline} numberOfLines={1}>
                             {packLabel}
                           </Text>
                         ) : null}
-                      </View>
-                      {discountLabel && savings > 0 ? (
-                        <View style={styles.itemSavingsRow}>
-                          <Tag
-                            size={scale(11)}
-                            color={colors.success}
-                            strokeWidth={1.9}
-                          />
-                          <Text style={styles.itemSavingsText}>
-                            {discountLabel}
-                            <Text style={styles.itemSavingsSeparator}> · </Text>
-                            Save {formatOrderPrice(savings)}
-                          </Text>
                         </View>
-                      ) : null}
-                      <Text style={styles.itemMeta}>
-                        Qty {item.qty} • {formatOrderPrice(item.unitPrice)}/unit
-                      </Text>
-                      {item.hsnCode ? (
-                        <Text style={styles.itemMeta}>HSN: {item.hsnCode}</Text>
-                      ) : null}
-                      {item.packages ? (
+                        
+                        {discountLabel && savings > 0 ? (
+                          <View style={styles.itemSavingsRow}>
+                            <Tag
+                              size={scale(11)}
+                              color={colors.success}
+                              strokeWidth={1.9}
+                            />
+                            <Text style={styles.itemSavingsText}>
+                              {discountLabel}
+                              <Text style={styles.itemSavingsSeparator}> · </Text>
+                              Save {formatOrderPrice(savings)}
+                            </Text>
+                          </View>
+                        ) : null}
                         <Text style={styles.itemMeta}>
-                          Packages: {item.packages}
+                          Qty {item.qty} • {formatOrderPrice(item.unitPrice)}/unit
                         </Text>
-                      ) : null}
-                      {item.description ? (
-                        <Text style={styles.itemMeta}>{item.description}</Text>
-                      ) : null}
+                        {item.hsnCode ? (
+                          <Text style={styles.itemMeta}>HSN: {item.hsnCode}</Text>
+                        ) : null}
+                        {item.packages ? (
+                          <Text style={styles.itemMeta}>
+                            Packages: {item.packages}
+                          </Text>
+                        ) : null}
+                        {item.description ? (
+                          <Text style={styles.itemMeta}>{item.description}</Text>
+                        ) : null}
+                      </View>
                     </View>
-                  </View>
-                );
-              })
+                  );
+                })}
+              </View>
             )}
           </View>
         </View>
@@ -744,6 +734,23 @@ export const OrderDetailsScreen: React.FC = () => {
                 </Text>
               </View>
             ) : null}
+               {extraDiscountAmount > 0 ? (
+              <View style={styles.summaryRow}>
+                <Text style={styles.summaryLabel}>
+                  Extra Discount{extraDiscountSuffix}
+                </Text>
+                <Text style={[styles.summaryValue, styles.discountValue]}>
+                  - {formatOrderPrice(Number(extraDiscountAmount))}
+                </Text>
+              </View>
+            ) : order.couponCode ? (
+              <View style={styles.summaryRow}>
+                <Text style={styles.summaryLabel}>Coupon Applied</Text>
+                <Text style={[styles.summaryValue, styles.discountValue]}>
+                  {order.couponCode}
+                </Text>
+              </View>
+            ) : null}
             {offerDiscount > 0 ? (
               <View style={styles.summaryRow}>
                 <Text style={styles.summaryLabel}>Offer Discount</Text>
@@ -752,24 +759,14 @@ export const OrderDetailsScreen: React.FC = () => {
                 </Text>
               </View>
             ) : null}
+            
             <View style={styles.summaryRow}>
               <Text style={styles.summaryLabel}>Products Total</Text>
               <Text style={styles.summaryValue}>
                 {formatOrderPrice(Number(subtotal))}
               </Text>
             </View>
-            {extraDiscountAmount > 0 || order.couponCode ? (
-              <View style={styles.summaryRow}>
-                <Text style={styles.summaryLabel}>
-                  Extra Discount{extraDiscountSuffix}
-                </Text>
-                <Text style={[styles.summaryValue, styles.discountValue]}>
-                  {extraDiscountAmount > 0
-                    ? `- ${formatOrderPrice(Number(extraDiscountAmount))}`
-                    : 'Applied'}
-                </Text>
-              </View>
-            ) : null}
+         
             {order.deliveryCharges.length > 0 ? (
               order.deliveryCharges.map((charge, index) => (
                 <View style={styles.summaryRow} key={`delivery-${index}`}>
@@ -792,7 +789,7 @@ export const OrderDetailsScreen: React.FC = () => {
             <View style={styles.summaryRow}>
               <Text style={styles.summaryLabel}>Taxable Amount</Text>
               <Text style={styles.summaryValue}>
-                {formatOrderPrice(Number(order.subtotal))}
+                {formatOrderPrice(Number(taxableAmount))}
               </Text>
             </View>
             <View style={styles.summaryRow}>
@@ -827,17 +824,15 @@ export const OrderDetailsScreen: React.FC = () => {
                 </Text>
               </View>
             ))}
-            <View style={styles.summaryRow}>
-              <Text style={styles.summaryLabel}>Total Quantity</Text>
-              <Text style={styles.summaryValue}>{totalQty}</Text>
-            </View>
-            <View style={styles.summaryRow}>
-              <Text style={styles.summaryLabel}>Payment Status</Text>
-              <Text
-                style={[styles.summaryValue, { color: paymentBadge.text }]}>
-                {formatStatusLabel(order.paymentStatus)}
-              </Text>
-            </View>
+            {roundOff !== 0 ? (
+              <View style={styles.summaryRow}>
+                <Text style={styles.summaryLabel}>Round Off</Text>
+                <Text style={styles.summaryValue}>
+                  {roundOff > 0 ? '+ ' : '- '}
+                  {formatOrderPrice(Math.abs(Number(roundOff)))}
+                </Text>
+              </View>
+            ) : null}
             <View style={styles.summaryDivider} />
             {totalSavings > 0 ? (
               <View style={styles.summaryRow}>
@@ -851,6 +846,17 @@ export const OrderDetailsScreen: React.FC = () => {
               <Text style={styles.summaryTotalLabel}>Total</Text>
               <Text style={styles.summaryTotalValue}>
                 {formatOrderPrice(Number(total))}
+              </Text>
+            </View>
+            <View style={styles.summaryRow}>
+              <Text style={styles.summaryLabel}>Total Quantity</Text>
+              <Text style={styles.summaryValue}>{totalQty}</Text>
+            </View>
+            <View style={styles.summaryRow}>
+              <Text style={styles.summaryLabel}>Payment Status</Text>
+              <Text
+                style={[styles.summaryValue, { color: paymentBadge.text }]}>
+                {formatStatusLabel(order.paymentStatus)}
               </Text>
             </View>
             {order.awaitingApproval ? (
@@ -878,6 +884,7 @@ export const OrderDetailsScreen: React.FC = () => {
                   : 'Address not available'}
               </Text>
             </View>
+            
           </View>
         </View>
 
@@ -1299,23 +1306,30 @@ const styles = StyleSheet.create({
   },
 
   // Items
-  itemRow: {
-    flexDirection: 'row',
-    alignItems: 'flex-start',
+  itemsList: {
+    gap: scale(10),
   },
-  rowDivider: {
-    borderTopWidth: 1,
-    borderTopColor: '#EDF1F6',
+  itemCard: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: scale(11),
+    backgroundColor: colors.surface,
+    borderRadius: scale(14),
+    borderWidth: 1,
+    borderColor: colors.border,
+    padding: scale(10),
   },
   itemImgWrap: {
-    width: scale(50),
-    height: scale(50),
-    borderRadius: radius.md,
-    backgroundColor: '#FFFFFF',
+    width: scale(64),
+    height: scale(68),
+    borderRadius: scale(12),
+    borderWidth: 1,
+    borderColor: colors.borderLight,
+    backgroundColor: '#F8FAFC',
     alignItems: 'center',
     justifyContent: 'center',
     padding: scale(4),
-    marginRight: spacing.md,
+    overflow: 'hidden',
   },
   itemImg: {
     width: '100%',
@@ -1327,8 +1341,8 @@ const styles = StyleSheet.create({
     gap: scale(4),
   },
   itemName: {
-    fontSize: scale(13.5),
-    fontWeight: '700',
+    fontSize: scale(12.5),
+    fontWeight: '600',
     color: colors.text,
     lineHeight: scale(17),
     letterSpacing: -0.2,
@@ -1336,22 +1350,23 @@ const styles = StyleSheet.create({
   itemPriceRow: {
     flexDirection: 'row',
     alignItems: 'baseline',
+    flexWrap: 'wrap',
     gap: scale(7),
     minWidth: 0,
   },
   itemLineTotal: {
-    fontSize: scale(15.5),
-    fontWeight: '800',
+    fontSize: scale(13.5),
+    fontWeight: '700',
     color: colors.primary,
     letterSpacing: -0.3,
-    flexShrink: 1,
+    flexShrink: 0,
   },
   itemMrp: {
     fontSize: scale(11),
     fontWeight: '600',
     color: colors.textMuted,
     textDecorationLine: 'line-through',
-    flexShrink: 1,
+    flexShrink: 0,
   },
   itemPackInline: {
     fontSize: scale(10.5),
@@ -1458,6 +1473,21 @@ const styles = StyleSheet.create({
     fontSize: scale(12.5),
     lineHeight: scale(19),
     color: '#475569',
+  },
+  deliveryInfoRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: scale(7),
+    borderTopWidth: 1,
+    borderTopColor: '#EDF1F6',
+    marginTop: spacing.md,
+    paddingTop: spacing.md,
+  },
+  deliveryInfoText: {
+    flex: 1,
+    fontSize: scale(11.5),
+    fontWeight: '600',
+    color: colors.textSecondary,
   },
   remarkText: {
     fontSize: scale(12.5),

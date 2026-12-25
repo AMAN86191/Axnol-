@@ -126,13 +126,8 @@ const formatDiscountPart = (part: any): string | undefined => {
   return undefined;
 };
 
-const joinDiscountTokens = (tokens: string[]): string => {
-  const allPercent = tokens.every(token => token.endsWith('%'));
-  if (allPercent) {
-    return `${tokens.join('+')} off`;
-  }
-  return `${tokens.join(' + ')} off`;
-};
+const joinDiscountTokens = (tokens: string[]): string =>
+  `${tokens.join(' + ')} off`;
 
 export const formatDiscountLabel = (
   label: string | undefined,

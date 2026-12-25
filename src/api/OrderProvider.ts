@@ -91,6 +91,7 @@ export interface OrderSummary {
   gst_amount?: number;
   gst_lines?: OrderGstLine[];
   extra_charges_total?: number;
+  round_off?: number;
   total_savings?: number;
   total_amount?: number;
 }
@@ -109,6 +110,13 @@ export interface OrderReferences {
   dispatch_date?: string | null;
 }
 
+export interface OrderDiscountPart {
+  label?: string | null;
+  type?: string | null;
+  value?: number | string | null;
+  amount?: number | string | null;
+}
+
 export interface OrderItemRecord {
   productId: number;
   productName: string;
@@ -123,6 +131,7 @@ export interface OrderItemRecord {
   lineTotal: number;
   originalPrice?: number | null;
   discountLabel?: string | null;
+  discountParts?: OrderDiscountPart[] | null;
   discount?: number;
   image?: string;
 }
@@ -258,6 +267,9 @@ const normalizeOrderItem = (raw: any): OrderItemRecord => {
     lineTotal,
     originalPrice: originalPriceVal && originalPriceVal > unitPrice ? originalPriceVal : (originalPriceVal ?? null),
     discountLabel: toText(raw?.discount_label ?? raw?.discountLabel, '') || null,
+    discountParts: Array.isArray(raw?.discount_parts ?? raw?.discountParts)
+      ? raw.discount_parts ?? raw.discountParts
+      : null,
     discount: toNumber(raw?.discount ?? raw?.discount_amount),
     image: toText(
       raw?.image ??
