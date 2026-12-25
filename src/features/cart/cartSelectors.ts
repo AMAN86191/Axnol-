@@ -12,8 +12,10 @@ export interface CartTotals {
   discountTotal: number;
   gstRate: number;
   gstAmount: number;
+  roundOff: number;
   total: number;
   couponCode: string | null;
+  couponMessage: string | null;
 }
 
 export const selectCartItems = (state: RootState): CartItem[] =>
@@ -44,7 +46,10 @@ export const selectCartTotals = createSelector(
     const calculatedGstAmount =
       Math.round((subtotal * gstRate + Number.EPSILON) * 100) / 100;
     const gstAmount = summary?.gstAmount ?? calculatedGstAmount;
-    const total = summary?.grandTotal ?? subtotal + gstAmount;
+    const roundOff = summary?.roundOff ?? 0;
+    const total =
+      summary?.grandTotal ??
+      Math.round((subtotal + gstAmount + roundOff + Number.EPSILON) * 100) / 100;
 
     return {
       itemCount:
@@ -58,8 +63,10 @@ export const selectCartTotals = createSelector(
       discountTotal,
       gstRate,
       gstAmount,
+      roundOff,
       total,
       couponCode: summary?.couponCode ?? null,
+      couponMessage: summary?.couponMessage ?? null,
     };
   },
 );

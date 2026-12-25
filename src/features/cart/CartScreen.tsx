@@ -18,9 +18,12 @@ import Animated, {
   Easing,
   Keyframe,
   LinearTransition,
+  useAnimatedStyle,
+  useSharedValue,
+  withTiming,
 } from 'react-native-reanimated';
 import { useNavigation } from '@react-navigation/native';
-import { ShoppingBag, Tag, Trash2 } from 'lucide-react-native';
+import { ChevronDown, ShoppingBag, Tag, Trash2 } from 'lucide-react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import Button from '../../components/ui/Button';
 import EmptyState from '../../components/ui/EmptyState';
@@ -34,10 +37,7 @@ import PageHero, { PRODUCT_HERO_IMAGES } from '../../components/ui/PageHero';
 import BrandFooter from '../../components/ui/BrandFooter';
 import { applyCoupon, clearCouponResult, removeCoupon } from './couponSlice';
 import { formatDiscountLabel } from '../../utils/productCardData';
-
-const formatCartPrice = (value: number): string =>
-  String.fromCharCode(8377) +
-  value.toLocaleString('en-IN', { maximumFractionDigits: 2 });
+import { formatCurrency } from '../../utils/formatPrice';
 
 // A removed item eases out to the left while fading, then the rest glide up.
 const REMOVE_EXIT = new Keyframe({
@@ -72,6 +72,24 @@ export const CartScreen: React.FC = () => {
   );
   const [couponInput, setCouponInput] = React.useState('');
   const [couponFocused, setCouponFocused] = React.useState(false);
+  const [summaryExpanded, setSummaryExpanded] = React.useState(false);
+  const summaryDetailsHeight = useSharedValue(0);
+  const summaryProgress = useSharedValue(0);
+
+  React.useEffect(() => {
+    summaryProgress.value = withTiming(summaryExpanded ? 1 : 0, {
+      duration: 260,
+      easing: Easing.inOut(Easing.cubic),
+    });
+  }, [summaryExpanded, summaryProgress]);
+
+  const summaryDetailsStyle = useAnimatedStyle(() => ({
+    height: summaryDetailsHeight.value * summaryProgress.value,
+    opacity: summaryProgress.value,
+  }));
+  const summaryChevronStyle = useAnimatedStyle(() => ({
+    transform: [{ rotate: `${summaryProgress.value * 180}deg` }],
+  }));
 
   // Show the "empty" screen only after the last item's exit animation is done.
   const [showEmpty, setShowEmpty] = React.useState(items.length === 0);
@@ -396,28 +414,29 @@ export const CartScreen: React.FC = () => {
 
                 <View style={styles.priceRow}>
                   <Text style={styles.lineTotal} numberOfLines={1}>
-                    {formatCartPrice(lineTotal)}
+                    {formatCurrency(lineTotal)}
                   </Text>
                   {hasDiscount ? (
                     <Text style={styles.mrp} numberOfLines={1}>
-                      {formatCartPrice(originalLineTotal)}
+                      {formatCurrency(originalLineTotal)}
                     </Text>
-                  ) : null}
-                  {packLabel || item.code ? (
-                    <Text style={styles.packInline} numberOfLines={1}>
-                      {packLabel || item.code}
-                    </Text>
-                  ) : null}
-                  {packLabel || item.code ? (
-                    discountLabel && savings > 0 ? (
-                      <Text style={styles.savingsSeparator}>·</Text>
-                    ) : null
                   ) : null}
                 </View>
 
                 {packLabel || item.code || (discountLabel && savings > 0) ? (
+                  <>
+                    {packLabel || item.code ? (
+                      <Text style={styles.packInline}>
+                        {packLabel || item.code}
+                      </Text>
+                    ) : null}
                   <View style={styles.savingsRow}>
-
+                  
+                    {/* {packLabel || item.code ? (
+                      discountLabel && savings > 0 ? (
+                        <Text style={styles.savingsSeparator}>·</Text>
+                      ) : null
+                    ) : null} */}
                     {discountLabel && savings > 0 ? (
                       <>
                         <Tag
@@ -428,11 +447,12 @@ export const CartScreen: React.FC = () => {
                         <Text style={styles.savingsText}>
                           {discountLabel}
                           <Text style={styles.savingsSeparator}> · </Text>
-                          Save {formatCartPrice(savings)}
+                          Save {formatCurrency(savings)}
                         </Text>
                       </>
                     ) : null}
                   </View>
+                  </>
                 ) : null}
 
                 <View style={styles.qtyRow}>
@@ -466,40 +486,94 @@ export const CartScreen: React.FC = () => {
             styles.summary,
             { paddingBottom: Math.max(insets.bottom, spacing.md) },
           ]}>
-          <View style={styles.summaryRow}>
-            <Text style={styles.summaryLabel}>
-              Subtotal ({totals.uniqueCount}{' '}
-              {totals.uniqueCount === 1 ? 'product' : 'products'}, {totals.itemCount}{' '}
-              {totals.itemCount === 1 ? 'unit' : 'units'})
-            </Text>
-            <Text style={styles.summaryValue}>{formatCartPrice(totals.subtotal)}</Text>
-          </View>
-          {totals.discountTotal > 0 ? (
-            <View style={styles.summaryRow}>
-              <Text style={styles.summaryLabel}>Discount</Text>
-              <Text style={styles.summarySave}>
-                - {formatCartPrice(totals.discountTotal)}
-              </Text>
+          <Animated.View
+            style={[styles.summaryDetailsWrap, summaryDetailsStyle]}
+            pointerEvents={summaryExpanded ? 'auto' : 'none'}>
+            <View
+              style={styles.summaryDetails}
+              onLayout={event => {
+                summaryDetailsHeight.value = event.nativeEvent.layout.height;
+              }}>
+              <View style={styles.summaryRow}>
+                <Text style={styles.summaryLabel}>
+                  Subtotal ({totals.uniqueCount}{' '}
+                  {totals.uniqueCount === 1 ? 'product' : 'products'},{' '}
+                  {totals.itemCount}{' '}
+                  {totals.itemCount === 1 ? 'unit' : 'units'})
+                </Text>
+                <Text style={styles.summaryValue}>
+                  {formatCurrency(
+                    totals.discountTotal > 0
+                      ? totals.subtotal + totals.discountTotal
+                      : totals.subtotal,
+                  )}
+                </Text>
+              </View>
+              {totals.discountTotal > 0 ? (
+                <View style={styles.summaryRow}>
+                  <Text style={styles.summaryLabel}>
+                    {totals.couponCode
+                      ? `Discount (${totals.couponCode})`
+                      : 'Discount'}
+                  </Text>
+                  <Text style={styles.summarySave}>
+                    {formatCurrency(-totals.discountTotal)}
+                  </Text>
+                </View>
+              ) : null}
+
+              <View style={styles.summaryRow}>
+                <Text style={styles.summaryLabel}>Taxable Amount</Text>
+                <Text style={styles.summaryValue}>
+                  {formatCurrency(totals.subtotal)}
+                </Text>
+              </View>
+
+              <View style={styles.summaryRow}>
+                <Text style={styles.summaryLabel}>
+                  GST ({totals.gstRate ?? 18}%)
+                </Text>
+                <Text style={styles.summaryValue}>
+                  {formatCurrency(totals.gstAmount ?? 0)}
+                </Text>
+              </View>
+
+              {totals.roundOff !== 0 ? (
+                <View style={styles.summaryRow}>
+                  <Text style={styles.summaryLabel}>Round Off</Text>
+                  <Text style={styles.summaryValue}>
+                    {formatCurrency(totals.roundOff)}
+                  </Text>
+                </View>
+              ) : null}
+
+              <View style={styles.summaryDivider} />
             </View>
-          ) : null}
+          </Animated.View>
 
-          <View style={styles.summaryRow}>
-            <Text style={styles.summaryLabel}>
-              GST ({totals.gstRate ?? 18}%)
-            </Text>
-            <Text style={styles.summaryValue}>
-              {formatCartPrice(totals.gstAmount ?? 0)}
-            </Text>
-          </View>
-
-          <View style={styles.summaryDivider} />
-
-          <View style={styles.summaryRow}>
+          <TouchableOpacity
+            style={styles.summaryToggleRow}
+            activeOpacity={0.7}
+            onPress={() => setSummaryExpanded(open => !open)}
+            accessibilityRole="button"
+            accessibilityLabel={
+              summaryExpanded ? 'Hide price details' : 'Show price details'
+            }
+            accessibilityState={{ expanded: summaryExpanded }}>
             <Text style={styles.totalLabel}>Total Payable</Text>
-            <Text style={styles.totalValue}>
-              {formatCartPrice(totals.total ?? totals.subtotal + (totals.gstAmount ?? 0))}
-            </Text>
-          </View>
+            <View style={styles.totalRight}>
+              <Text style={styles.totalValue}>
+                {formatCurrency(totals.total)}
+              </Text>
+              <Animated.View style={summaryChevronStyle}>
+                <ChevronDown
+                  size={scale(16)}
+                  color="#64748B"
+                  strokeWidth={2.2}
+                />
+              </Animated.View>
+            </View>
+          </TouchableOpacity>
 
           <Button
             title="Proceed to Checkout"
@@ -734,6 +808,7 @@ const styles = StyleSheet.create({
   priceRow: {
     flexDirection: 'row',
     alignItems: 'baseline',
+    flexWrap: 'wrap',
     gap: scale(7),
     minWidth: 0,
   },
@@ -742,14 +817,14 @@ const styles = StyleSheet.create({
     fontWeight: '800',
     color: colors.primary,
     letterSpacing: -0.3,
-    flexShrink: 1,
+    flexShrink: 0,
   },
   mrp: {
     fontSize: scale(11),
     fontWeight: '600',
     color: colors.textMuted,
     textDecorationLine: 'line-through',
-    flexShrink: 1,
+    flexShrink: 0,
   },
   savingsRow: {
     flexDirection: 'row',
@@ -806,35 +881,80 @@ const styles = StyleSheet.create({
     borderTopColor: '#F1F5F9',
     paddingHorizontal: spacing.lg,
     paddingTop: spacing.md,
+  },
+  summaryDetailsWrap: {
+    overflow: 'hidden',
+  },
+  summaryDetails: {
     gap: scale(8),
+    paddingBottom: scale(6),
   },
   summaryRow: {
     flexDirection: 'row',
-    alignItems: 'center',
+    alignItems: 'flex-start',
     justifyContent: 'space-between',
+    gap: spacing.sm,
   },
-  summaryLabel: { fontSize: scale(12.5), fontWeight: '600', color: '#64748B' },
-  summaryValue: { fontSize: scale(12.5), fontWeight: '700', color: '#0F172A' },
+  summaryLabel: {
+    flex: 1,
+    minWidth: 0,
+    fontSize: scale(12.5),
+    fontWeight: '600',
+    color: '#64748B',
+  },
+  summaryValue: {
+    flexShrink: 0,
+    textAlign: 'right',
+    fontSize: scale(12.5),
+    fontWeight: '700',
+    color: '#0F172A',
+  },
   summaryMrp: {
     fontSize: scale(12.5),
     fontWeight: '600',
     color: '#94A3B8',
     textDecorationLine: 'line-through',
   },
-  summarySave: { fontSize: scale(12.5), fontWeight: '800', color: '#047857' },
+  summarySave: {
+    flexShrink: 0,
+    textAlign: 'right',
+    fontSize: scale(12.5),
+    fontWeight: '800',
+    color: '#047857',
+  },
   summaryDivider: {
     height: 1,
     backgroundColor: '#F1F5F9',
     marginVertical: scale(2),
   },
-  totalLabel: { fontSize: scale(15), fontWeight: '800', color: '#0F172A' },
+  summaryToggleRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: spacing.sm,
+  },
+  totalRight: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    flexShrink: 0,
+    gap: scale(5),
+  },
+  totalLabel: {
+    flex: 1,
+    minWidth: 0,
+    fontSize: scale(15),
+    fontWeight: '800',
+    color: '#0F172A',
+  },
   totalValue: {
+    flexShrink: 0,
+    textAlign: 'right',
     fontSize: scale(17),
     fontWeight: '800',
     color: colors.primary,
     letterSpacing: -0.3,
   },
-  checkoutBtn: { marginTop: scale(4) },
+  checkoutBtn: { marginTop: scale(8) },
 });
 
 export default CartScreen;

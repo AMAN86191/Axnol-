@@ -548,7 +548,7 @@ export const AboutScreen: React.FC = () => {
           </View>
 
           {/* Mission */}
-          <View style={styles.card}>
+          {/* <View style={styles.card}>
             <SectionHeading
               title={mission?.heading || 'Our Mission'}
               subtitle={mission?.eyebrow || 'What drives us'}
@@ -566,10 +566,10 @@ export const AboutScreen: React.FC = () => {
             ) : (
               <Text style={styles.bodyText}>Mission information is not available.</Text>
             )}
-          </View>
+          </View> */}
 
           {/* Strategic Pillars / Mission in Action */}
-          {pillars?.items?.length ? (
+          {/* {pillars?.items?.length ? (
             <View style={styles.card}>
               <SectionHeading title={pillars.heading || 'Mission in Action'} subtitle={pillars.eyebrow || 'What drives us'} />
               <View style={styles.pillarGrid}>
@@ -584,10 +584,10 @@ export const AboutScreen: React.FC = () => {
                 ))}
               </View>
             </View>
-          ) : null}
+          ) : null} */}
 
           {/* Vision */}
-          <View style={styles.card}>
+          {/* <View style={styles.card}>
             <SectionHeading title={vision?.heading || 'Our Vision'} subtitle={vision?.eyebrow || 'Responsible growth'} />
             {missionVisionLoading && !vision ? (
               <ActivityIndicator color={colors.primary} style={{marginVertical: spacing.md}} />
@@ -617,10 +617,10 @@ export const AboutScreen: React.FC = () => {
             ) : (
               <Text style={styles.bodyText}>Vision information is not available.</Text>
             )}
-          </View>
+          </View> */}
 
           {/* Future Goals / Strategic Pillars */}
-          {futureGoals?.items?.length ? (
+          {/* {futureGoals?.items?.length ? (
             <View style={styles.card}>
               <SectionHeading title={futureGoals.heading || 'Our Strategic Pillars'} subtitle={futureGoals.eyebrow || 'Strategic focus'} />
               <View style={{gap: spacing.md}}>
@@ -635,10 +635,10 @@ export const AboutScreen: React.FC = () => {
                 ))}
               </View>
             </View>
-          ) : null}
+          ) : null} */}
 
           {/* Roadmap */}
-          {roadmap?.items?.length ? (
+          {/* {roadmap?.items?.length ? (
             <View style={styles.card}>
               <SectionHeading title={roadmap.heading || 'Where We Are Headed'} subtitle={roadmap.eyebrow || 'Our journey'} />
               <View>
@@ -662,17 +662,17 @@ export const AboutScreen: React.FC = () => {
                 })}
               </View>
             </View>
-          ) : null}
+          ) : null} */}
 
           {/* Commitment */}
-          {commitment ? (
+          {/* {commitment ? (
             <View style={styles.card}>
               <SectionHeading title={commitment.heading || 'Our Commitment'} subtitle={commitment.eyebrow || 'Our commitment'} />
               {commitment.image ? <Image source={{uri: commitment.image}} style={styles.commitmentImage} resizeMode="cover" /> : null}
               {commitment.description ? (
                 <RenderHTML contentWidth={contentWidth} source={{html: String(commitment.description)}} baseStyle={htmlBaseStyle} tagsStyles={htmlTagsStyles} />
               ) : null}
-              {/* {commitment.button_text ? (
+              {commitment.button_text ? (
                 <TouchableOpacity
                   style={styles.commitmentBtn}
                   activeOpacity={0.85}
@@ -682,9 +682,9 @@ export const AboutScreen: React.FC = () => {
                   <Text style={styles.commitmentBtnText}>{commitment.button_text}</Text>
                   <ChevronRight size={scale(16)} color="#FFFFFF" />
                 </TouchableOpacity>
-              ) : null} */}
+              ) : null}
             </View>
-          ) : null}
+          ) : null} */}
 
           {/*
             API me data nahi hai, isliye ye static sections comment kiye gaye:

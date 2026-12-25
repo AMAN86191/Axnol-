@@ -4,6 +4,28 @@ import {toProductApiParams} from './productQueryParams';
 
 export {toProductApiParams} from './productQueryParams';
 
+export interface ProductDiscountPart {
+  label?: string | null;
+  type?: string | null;
+  value?: number | string | null;
+  amount?: number | string | null;
+}
+
+export interface ProductRateChart {
+  rate_chart_id?: number | string;
+  unit?: string | null;
+  qty?: number | string | null;
+  size?: string | null;
+  packSize?: string | null;
+  price?: string | number | null;
+  final_price?: string | number | null;
+  discount_label?: string | null;
+  discount_type?: string | null;
+  discount_value?: number | string | null;
+  discount_parts?: ProductDiscountPart[] | null;
+  [key: string]: any;
+}
+
 export interface ProductApi {
   id: number;
   name: string;
@@ -16,7 +38,7 @@ export interface ProductApi {
   msds_url?: string | null;
   msds_name?: string | null;
   brochure_url?: string | null;
-  rate_charts?: any[];
+  rate_charts?: ProductRateChart[];
   industry_id?: number | null;
   category_id?: number | null;
   sub_category_id?: number | null;

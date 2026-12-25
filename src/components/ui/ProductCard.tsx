@@ -28,6 +28,91 @@ export interface ProductCardData {
   discountLabel?: string;
 }
 
+const splitDiscountParts = (value: string): string[] =>
+  value
+    .split(/\s*(?:\+|\||\/|,|;|\n)\s*/i)
+    .map(part => part.trim())
+    .filter(Boolean);
+
+const normalizeDiscountText = (value: string): string =>
+  value.replace(/\s+/g, ' ').trim().toUpperCase();
+
+const formatPrimaryDiscount = (label: string): string => {
+  let text = normalizeDiscountText(label).replace(/^\+\s*/, '').trim();
+  if (!text) return '';
+  if (/\bOFF\b/.test(text)) return text;
+  const token = text.match(
+    /(?:\d+(?:[.,]\d+)?\s*%|(?:₹|RS\.?|INR)\s*\d+(?:[.,]\d+)?)/i,
+  );
+  return token ? `${token[0].trim()} OFF` : `${text} OFF`;
+};
+
+const collectDiscountLabels = (product: ProductCardData): string[] => {
+  const raw = product as any;
+  const candidates: unknown[] = [
+    raw?.discountLabels,
+    raw?.discount_labels,
+    raw?.discounts,
+    raw?.offers,
+    product.discountLabel,
+  ];
+  const labels: string[] = [];
+
+  const pushLabel = (value: unknown) => {
+    if (value == null) return;
+    if (Array.isArray(value)) {
+      value.forEach(pushLabel);
+      return;
+    }
+    if (typeof value === 'object') {
+      const obj = value as any;
+      const text =
+        obj?.label ?? obj?.discountLabel ?? obj?.discount_label ?? obj?.text ?? obj?.name;
+      if (typeof text === 'string' && text.trim()) {
+        splitDiscountParts(text).forEach(part => labels.push(part));
+      }
+      return;
+    }
+    if (typeof value === 'string') {
+      splitDiscountParts(value).forEach(part => labels.push(part));
+    }
+  };
+
+  candidates.forEach(pushLabel);
+
+  const seen = new Set<string>();
+  return labels
+    .map(normalizeDiscountText)
+    .filter(label => {
+      const key = label.toLowerCase();
+      if (!label || seen.has(key)) return false;
+      seen.add(key);
+      return true;
+    });
+};
+
+const DiscountBadge: React.FC<{
+  primaryText: string;
+  moreOffers: number;
+}> = ({ primaryText, moreOffers }) => {
+  if (!primaryText) return null;
+
+  return (
+    <View style={styles.discountBadge} pointerEvents="none">
+      <View style={styles.offerBadge}>
+        <Text style={styles.offerBadgeText}>{primaryText}</Text>
+      </View>
+      {moreOffers > 0 ? (
+        <View style={styles.offerBadge}>
+          <Text style={styles.offerBadgeText}>
+            {`+ ${moreOffers} more ${moreOffers === 1 ? 'offer' : 'offers'}`}
+          </Text>
+        </View>
+      ) : null}
+    </View>
+  );
+};
+
 interface ProductCardProps {
   product: ProductCardData;
   onPress: () => void;
@@ -45,18 +130,21 @@ export const ProductCard: React.FC<ProductCardProps> = ({
 }) => {
   const price = Number(product.price);
   const originalPrice = Number(product.mrp);
+  const hasDiscount = Number.isFinite(originalPrice) && originalPrice > price;
+  const savings = hasDiscount ? originalPrice - price : 0;
+  const fallbackDiscount = hasDiscount
+    ? product.discountLabel?.trim() ||
+      `${Math.round((savings / originalPrice) * 100)}% off`
+    : undefined;
+  const discountLabels = hasDiscount ? collectDiscountLabels(product) : [];
+  const primaryText = hasDiscount
+    ? formatPrimaryDiscount(discountLabels[0] ?? fallbackDiscount ?? '')
+    : '';
+  const moreOffers = hasDiscount ? Math.max(0, discountLabels.length - 1) : 0;
 
   if (!Number.isFinite(price) || price <= 0) {
     return null;
   }
-
-  const hasDiscount =
-    Number.isFinite(originalPrice) && originalPrice > price;
-  const savings = hasDiscount ? originalPrice - price : 0;
-  const discountText = hasDiscount
-    ? (product.discountLabel?.trim() ||
-        `${Math.round((savings / originalPrice) * 100)}% off`).toUpperCase()
-    : undefined;
   const cartProduct = {
     id: product.id,
     name: product.name,
@@ -96,18 +184,9 @@ export const ProductCard: React.FC<ProductCardProps> = ({
         size={14}
         style={styles.favBtn}
       />
-      {discountText ? (
-        <LinearGradient
-          colors={['#f0be28', '#F4BD3C', '#C9820B']}
-          start={{ x: 0, y: 0 }}
-          end={{ x: 1, y: 1 }}
-          style={styles.ribbon}>
-          <Text style={styles.ribbonText} numberOfLines={1}>
-            {discountText}
-          </Text>
-          <View pointerEvents="none" style={styles.ribbonFold} />
-        </LinearGradient>
-      ) : null}
+      <View style={styles.discountBadgeArea}>
+        <DiscountBadge primaryText={primaryText} moreOffers={moreOffers} />
+      </View>
     </>
   );
 
@@ -185,8 +264,8 @@ const styles = StyleSheet.create({
     overflow: 'hidden',
   },
   img: {
-    width: '100%',
-    height: '100%',
+    width: '90%',
+    height: '90%',
     zIndex: 1,
   },
   imageShadow: {
@@ -205,49 +284,38 @@ const styles = StyleSheet.create({
     borderRadius: scale(10),
     zIndex: 3,
   },
-  ribbon: {
+  discountBadgeArea: {
     position: 'absolute',
     top: scale(6),
-    right: scale(5),
-    maxWidth: '60%',
-    minHeight: scale(22),
-    justifyContent: 'center',
-    paddingLeft: scale(9),
-    paddingRight: scale(11),
-    borderWidth: 1,
-    borderColor: '#FFF0BE',
-    borderTopLeftRadius: scale(5),
-    borderBottomLeftRadius: scale(10),
-    borderTopRightRadius: scale(5),
+    right: scale(0),
+    // left: scale(38),
+    alignItems: 'flex-end',
     zIndex: 3,
-    elevation: 3,
-    shadowColor: '#8A5708',
-    shadowOffset: { width: 0, height: scale(2) },
-    shadowOpacity: 0.22,
-    shadowRadius: scale(2),
   },
-  ribbonText: {
-    color: "#000",
-    fontSize: scale(9.5),
-    fontWeight: '800',
-    letterSpacing: 0.15,
-    textAlign: 'center',
-    textTransform: 'uppercase',
+  discountBadge: {
+    alignSelf: 'flex-end',
+    alignItems: 'flex-end',
+    gap: scale(1),
   },
-  ribbonFold: {
-    position: 'absolute',
-    right: 0,
-    bottom: -scale(4),
-    width: 0,
-    height: 0,
-    borderTopWidth: scale(4),
-    borderTopColor: '#9A5F08',
-    borderRightWidth: scale(4),
-    borderRightColor: 'transparent',
+  offerBadge: {
+    backgroundColor: '#FFD34D',
+    // borderRadius: scale(5),
+    borderTopLeftRadius: scale(5),
+    borderBottomLeftRadius: scale(5),
+    paddingHorizontal: scale(4),
+    paddingVertical: scale(2),
+    alignSelf: 'flex-end',
+  },
+  offerBadgeText: {
+    fontSize: scale(8.5),
+    fontWeight: '700',
+    letterSpacing: 0.1,
+    color: '#1A1A1A',
+    includeFontPadding: false,
   },
   name: {
     // height: scale(36),
-    fontSize: scale(12.5),
+    fontSize: scale(11.5),
     fontWeight: '700',
     color: colors.text,
     letterSpacing: -0.1,

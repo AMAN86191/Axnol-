@@ -229,7 +229,7 @@ export const PricingRequestsScreen: React.FC = () => {
   const gstRate = isCartCheckout ? (cartTotals.gstRate ?? 18) : 18;
   const gstAmount = isCartCheckout ? cartTotals.gstAmount : directBasePrice == null ? null : Math.round((directBasePrice * gstRate) / 100);
   const calculatedPrice = isCartCheckout
-    ? cartTotals.total ?? cartTotals.subtotal + (cartTotals.gstAmount ?? 0)
+    ? cartTotals.total ?? cartTotals.subtotal + (cartTotals.gstAmount ?? 0) + cartTotals.roundOff
     : directBasePrice == null || gstAmount == null
       ? null
       : directBasePrice + gstAmount;
@@ -420,11 +420,19 @@ export const PricingRequestsScreen: React.FC = () => {
           <View style={styles.summaryBlock}>
               <View style={styles.summaryRow}>
                 <Text style={styles.summaryLabel}>Subtotal</Text>
-                <Text style={styles.summaryValue}>{formatCheckoutPrice(basePrice ?? 0)}</Text>
+                <Text style={styles.summaryValue}>
+                  {formatCheckoutPrice(
+                    isCartCheckout && cartTotals.discountTotal > 0
+                      ? cartTotals.subtotal + cartTotals.discountTotal
+                      : (basePrice ?? 0),
+                  )}
+                </Text>
               </View>
               {isCartCheckout && cartTotals.discountTotal > 0 ? (
                 <View style={styles.summaryRow}>
-                  <Text style={styles.summaryLabel}>Discount</Text>
+                  <Text style={styles.summaryLabel}>
+                    {cartTotals.couponCode ? `Discount (${cartTotals.couponCode})` : 'Discount'}
+                  </Text>
                   <Text style={styles.summarySave}>- {formatCheckoutPrice(cartTotals.discountTotal)}</Text>
                 </View>
               ) : null}
@@ -432,11 +440,21 @@ export const PricingRequestsScreen: React.FC = () => {
                 <Text style={styles.summaryLabel}>GST ({gstRate}%)</Text>
                 <Text style={styles.summaryValue}>{formatCheckoutPrice(gstAmount ?? 0)}</Text>
               </View>
+              {isCartCheckout && cartTotals.roundOff !== 0 ? (
+                <View style={styles.summaryRow}>
+                  <Text style={styles.summaryLabel}>Round Off</Text>
+                  <Text style={styles.summaryValue}>
+                    {cartTotals.roundOff < 0
+                      ? `- ${formatCheckoutPrice(Math.abs(cartTotals.roundOff))}`
+                      : `+ ${formatCheckoutPrice(cartTotals.roundOff)}`}
+                  </Text>
+                </View>
+              ) : null}
               <View style={styles.summaryDivider} />
               <View style={styles.summaryRow}>
                 <View style={styles.totalLabelWrap}>
-                  <Text style={styles.totalLabel}>Total (Incl. GST)</Text>
-                  {cartTotals.couponCode ? <Text style={styles.couponApplied}>Coupon: {cartTotals.couponCode}</Text> : null}
+                  <Text style={styles.totalLabel}>Total Payable</Text>
+                  {isCartCheckout && cartTotals.couponMessage ? <Text style={styles.couponApplied}>{cartTotals.couponMessage}</Text> : null}
                 </View>
                 <Text style={styles.totalValue}>{formatCheckoutPrice(calculatedPrice ?? 0)}</Text>
               </View>

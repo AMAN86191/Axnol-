@@ -343,10 +343,15 @@ const parseCartResponse = (
     discountTotal: toOptionalNumber(cartData.discount_total),
     gstRate: toOptionalNumber(cartData.gst_rate),
     gstAmount: toOptionalNumber(cartData.gst_amount),
+    roundOff: toOptionalNumber(cartData.round_off),
     grandTotal: toOptionalNumber(cartData.grand_total),
     couponCode:
       typeof cartData.coupon_code === 'string' && cartData.coupon_code.trim()
         ? cartData.coupon_code.trim()
+        : null,
+    couponMessage:
+      typeof cartData.coupon_message === 'string' && cartData.coupon_message.trim()
+        ? cartData.coupon_message.trim()
         : null,
   };
   const hasSummary = Object.values(summary).some(value => value !== undefined);
@@ -424,9 +429,13 @@ export const useCart = () => {
             gstRate: s.gstRate,
             gstAmount: s.gstAmount,
             computedGst,
+            roundOff: s.roundOff ?? 0,
             computedGrandTotal:
               Math.round(
-                ((s.totalPrice ?? 0) + (s.gstAmount ?? computedGst)) * 100,
+                ((s.totalPrice ?? 0) +
+                  (s.gstAmount ?? computedGst) +
+                  (s.roundOff ?? 0)) *
+                  100,
               ) / 100,
             grandTotal: s.grandTotal,
           });
