@@ -13,20 +13,24 @@ import { useNavigation } from '@react-navigation/native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import {
   Building2,
+  MapPin,
   ChevronRight,
   HelpCircle,
   KeyRound,
+  Lock,
   LogOut,
   Mail,
   Pencil,
   Phone,
   ScrollText,
   ShieldCheck,
+  Truck,
   UserRound,
 } from 'lucide-react-native';
 import type { LucideIcon } from 'lucide-react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { clearAuth, deleteAccountSlice } from '../../redux/AuthSlice';
+import { clearAuth, deleteAccountSlice, logoutSlice, setAuth } from '../../redux/AuthSlice';
+import { getProfile } from '../../api/AuthProvider';
 import { invalidateRequests } from '../../api/requestCache';
 import { useAppDispatch, useAppSelector } from '../../redux/hooks';
 import { toast } from '../../components/ui/ToastProvider';
@@ -70,13 +74,14 @@ export const ProfileScreen: React.FC = () => {
   const navigation = useNavigation<any>();
   const insets = useSafeAreaInsets();
   const reduxUser = useAppSelector(s => s.auth.user);
+  const token = useAppSelector(s => s.auth.token);
   const [storedUser, setStoredUser] = useState<any>(null);
   const dispatch = useAppDispatch();
   const [pendingAction, setPendingAction] = useState<'logout' | 'delete' | null>(
     null,
   );
   const [deleting, setDeleting] = useState(false);
-
+  console.log("storedUser", storedUser)
   useEffect(() => {
     let active = true;
     AsyncStorage.getItem('axnol_user')
@@ -94,6 +99,28 @@ export const ProfileScreen: React.FC = () => {
     };
   }, [reduxUser]);
 
+  useEffect(() => {
+    let active = true;
+    getProfile()
+      .then(res => {
+        if (!active) return;
+        const data = res?.data ?? res;
+        const freshUser = data?.user ?? data;
+        console.log('getProfile response (profile screen):', freshUser);
+        if (freshUser) {
+          setStoredUser(freshUser);
+          dispatch(setAuth({ token, user: freshUser }));
+          AsyncStorage.setItem('axnol_user', JSON.stringify(freshUser)).catch(() => { });
+        }
+      })
+      .catch(error => {
+        console.log('getProfile error (profile screen):', error);
+      });
+    return () => {
+      active = false;
+    };
+  }, [dispatch, token]);
+
   const user = storedUser ?? reduxUser;
 
   const closeConfirm = () => {
@@ -104,7 +131,13 @@ export const ProfileScreen: React.FC = () => {
 
   const confirmLogout = async () => {
     setPendingAction(null);
-    await AsyncStorage.clear();
+    try {
+      const res = await dispatch(logoutSlice()).unwrap();
+      console.log('[ProfileScreen] logout api result:', res);
+    } catch (error) {
+      console.log('[ProfileScreen] logout api error (clearing local session anyway):', error);
+    }
+    await AsyncStorage.clear().catch(() => {});
     invalidateRequests();
     dispatch(clearAuth());
     toast.success('Logged Out', 'You have been logged out successfully.');
@@ -131,11 +164,22 @@ export const ProfileScreen: React.FC = () => {
 
   const MENU_ITEMS: MenuItem[] = [
     {
+      title: 'Saved Addresses',
+      subtitle: 'Manage your delivery addresses',
+      icon: MapPin,
+      onPress: () => navigation.navigate('Addresses'),
+    },
+    {
+      title: 'Change Password',
+      subtitle: 'Update your login password',
+      icon: Lock,
+      onPress: () => navigation.navigate('ChangePassword'),
+    },
+    {
       title: 'Forgot Password',
       subtitle: 'Reset your account password',
       icon: KeyRound,
-      onPress: () =>
-        navigation.navigate('ForgotPassword', { source: 'profile' }),
+      onPress: () => navigation.navigate('ForgotPassword', {source: 'profile'}),
     },
     {
       title: 'Help & Support',
@@ -158,20 +202,24 @@ export const ProfileScreen: React.FC = () => {
   ];
 
   const company = user?.company;
-  const name = user?.name || '—';
+  const name = user?.name || '-';
   const companyName =
-    (typeof company === 'string' ? company : company?.company_name) || '—';
-  const email = user?.email || '—';
+    (typeof company === 'string' ? company : company?.company_name) || '-';
+  const email = user?.email || '-';
   const rawPhone = user?.phone || '';
   const phone = rawPhone
     ? /^\d{10}$/.test(rawPhone)
       ? `+91 ${rawPhone}`
       : rawPhone
-    : '—';
-  const gstNumber =
-    user?.gst_number || user?.gstin || company?.gst_number || '—';
+    : '-';
+  const gstNumber = user?.gst_number || user?.gstin || company?.gst_number || '-';
+  const panNumber = user?.vat_number || user?.pan_number || company?.vat_number || company?.pan_number || '-';
+  const eximCode = user?.exim_code || company?.exim_code || '-';
+  const address = user?.address || '-';
   const cityState = [user?.city, user?.state].filter(Boolean).join(', ');
-  const location = [cityState, user?.pincode].filter(Boolean).join(' - ') || '—';
+  const location = [cityState, user?.pincode, user?.country].filter(Boolean).join(' - ') || '-';
+  const isIndia = String(user?.country || 'India').trim().toLowerCase() === 'india';
+  const transportType = user?.transport_type === 'own' ? 'Other Transport' : user?.transport_type === 'axnol' ? "Axnol's Transport" : '-';
   const avatarUri =
     user?.profile_pic_url || user?.profile_pic || user?.avatar || '';
 
@@ -232,7 +280,7 @@ export const ProfileScreen: React.FC = () => {
             <View style={styles.avatarRing}>
               {avatarUri ? (
                 <Image
-                  source={{uri: avatarUri}}
+                  source={{ uri: avatarUri }}
                   style={styles.avatar}
                   resizeMode="cover"
                 />
@@ -290,14 +338,38 @@ export const ProfileScreen: React.FC = () => {
 
           <InfoRow label="Company Name" value={companyName} />
           <InfoRow label="GSTIN" value={gstNumber} />
-          <InfoRow label="Address" value={user?.address || '—'} />
-          <InfoRow label="City & State" value={location} />
-          {/* <InfoRow
-            label="Account Status"
-            value={statusLabel}
-            showDot={status === 'active'}
-            isLast
-          /> */}
+          {!isIndia ? <> <InfoRow label="PAN / VAT Number" value={panNumber} />
+            <InfoRow label="EXIM Code" value={eximCode} /> </> : null}
+          <InfoRow label="Address" value={address} />
+          <InfoRow label="Location" value={location} isLast />
+        </View>
+
+        <View style={styles.sectionCard}>
+          <View style={styles.sectionHeaderRow}>
+            <View style={[styles.sectionBadge, styles.badgeOrange]}>
+              <Truck size={scale(19)} color="#EA580C" strokeWidth={2.2} />
+            </View>
+            <View style={styles.sectionHeaderTexts}>
+              <Text style={styles.sectionHeaderTitle}>Transport Details</Text>
+              <Text style={styles.sectionHeaderSubtitle}>
+                Your delivery preference
+              </Text>
+            </View>
+          </View>
+
+          <View style={styles.sectionDivider} />
+
+          <InfoRow label="Transport Type" value={transportType} />
+          {user?.transport_type === 'own' ? (
+            <>
+              <InfoRow label="Transporter Name" value={user?.transporter_name || '-'} />
+              <InfoRow label="Transporter Phone" value={user?.transporter_phone || '-'} />
+              <InfoRow label="Transporter GSTIN" value={user?.transporter_gstin || '-'} />
+              <InfoRow label="Transport Notes" value={user?.transport_notes || '-'} isLast />
+            </>
+          ) : (
+            <InfoRow label="Handled By" value="Axnol" isLast />
+          )}
         </View>
 
         {/* Support & Legal */}

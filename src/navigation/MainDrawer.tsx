@@ -15,6 +15,7 @@ import {useSafeAreaInsets} from 'react-native-safe-area-context';
 import {
   ClipboardList,
   Factory,
+  FileSignature,
   HelpCircle,
   Heart,
   Home,
@@ -68,7 +69,7 @@ const LINKS: TabLink[] = [
   {key: 'Profile', label: 'Profile', icon: UserRound},
 ];
 
-type AccountKey = 'ContactUs' | 'About';
+type AccountKey = 'ContactUs' | 'About' | 'Contracts';
 
 interface ProfileLink {
   key: AccountKey;
@@ -77,7 +78,7 @@ interface ProfileLink {
 }
 
 const ACCOUNT_LINKS: ProfileLink[] = [
-  // {key: 'EditProfile', label: 'Edit Profile', icon: Pencil},
+  {key: 'Contracts', label: 'Contracts', icon: FileSignature},
   {key: 'ContactUs', label: 'Help & Support', icon: HelpCircle},
   {key: 'About', label: 'About Us', icon: Info},
 ];

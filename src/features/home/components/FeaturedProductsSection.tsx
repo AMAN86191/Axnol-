@@ -75,7 +75,7 @@ const styles = StyleSheet.create({
     paddingBottom: scale(6),
   },
   card: {
-    width: scale(160),
+    width: scale(170),
   },
 });
 

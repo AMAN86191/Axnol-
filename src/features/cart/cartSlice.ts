@@ -1,4 +1,4 @@
-import {createSlice, PayloadAction} from '@reduxjs/toolkit';
+﻿import {createSlice, PayloadAction} from '@reduxjs/toolkit';
 
 export interface CartItem {
   id: string;
@@ -9,6 +9,8 @@ export interface CartItem {
   code?: string;
   image?: string;
   price: number;
+  originalPrice?: number;
+  discountLabel?: string;
   mrp?: number;
   unit?: string;
   size?: string;
@@ -21,9 +23,13 @@ export interface CartSummary {
   totalItems?: number;
   totalQty?: number;
   totalPrice?: number;
+  discountTotal?: number;
   gstRate?: number;
   gstAmount?: number;
+  roundOff?: number;
   grandTotal?: number;
+  couponCode?: string | null;
+  couponMessage?: string | null;
 }
 
 export interface CartState {
@@ -128,6 +134,8 @@ const cartSlice = createSlice({
           item.unit = detail.unit || item.unit;
           item.size = detail.size || item.size;
           item.packSize = detail.packSize || item.packSize;
+          item.discountLabel = detail.discountLabel ?? item.discountLabel;
+          item.originalPrice = detail.originalPrice ?? item.originalPrice;
         }
       });
     },

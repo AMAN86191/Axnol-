@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import {
   Dimensions,
+  Image,
   KeyboardAvoidingView,
   Linking,
   Platform,
@@ -22,18 +23,19 @@ import Animated, {
 } from 'react-native-reanimated';
 import {
   ArrowRight,
+  Check,
   Download,
   FileText,
   Heart,
+  Percent,
   ShoppingCart,
+  Tag,
 } from 'lucide-react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { CatalogueStackParamList } from '../../navigation/types';
-import {Image} from 'react-native';
 import CommonHeader from '../../components/ui/CommonHeader';
 import { toast } from '../../components/ui/ToastProvider';
 import { colors, radius, scale, spacing, verticalScale } from '../../theme';
-import { formatPrice } from '../../utils/formatPrice';
 import { getRateChartId } from '../../utils/productCardData';
 import ProductDetailsSkeleton from './components/ProductDetailsSkeleton';
 import {
@@ -53,6 +55,123 @@ type Route = RouteProp<CatalogueStackParamList, 'ProductDetails'>;
 const { width: SCREEN_W } = Dimensions.get('window');
 
 const MIN_QUANTITY = 1;
+
+type DetailOffer = {
+  key: string;
+  label: string;
+  detail: string;
+  token: string;
+  amount: number;
+};
+
+const formatDetailPrice = (value: number): string =>
+  `₹${value.toLocaleString('en-IN', {maximumFractionDigits: 2})}`;
+
+const formatDetailNumber = (value: number): string =>
+  String(Number(value.toFixed(2)));
+
+const toDetailPositive = (value: unknown): number => {
+  const num = Number(value);
+  return Number.isFinite(num) && num > 0 ? num : 0;
+};
+
+const getDetailDiscountPercent = (
+  originalPrice: number,
+  sellingPrice: number,
+): number => {
+  if (originalPrice <= 0 || sellingPrice >= originalPrice) return 0;
+  return Number((((originalPrice - sellingPrice) / originalPrice) * 100).toFixed(2));
+};
+
+const extractOfferToken = (label: string): string => {
+  const percentMatch = label.match(/([\d.,]+)\s*%/);
+  if (percentMatch) {
+    return `${Number(percentMatch[1].replace(',', '.'))}%`;
+  }
+  const amountMatch = label.match(/(?:₹|rs\.?|inr)\s*([\d,.]+)/i);
+  if (amountMatch) {
+    const num = toDetailPositive(amountMatch[1].replace(/,/g, ''));
+    if (num > 0) return formatDetailPrice(num);
+  }
+  const bareAmount = label.match(/^\s*([\d.,]+)\s*$/);
+  if (bareAmount) {
+    const num = toDetailPositive(bareAmount[1].replace(/,/g, ''));
+    if (num > 0) return formatDetailPrice(num);
+  }
+  return '';
+};
+
+const getDetailOffers = (
+  src: any,
+  originalPrice: number,
+  sellingPrice: number,
+): DetailOffer[] => {
+  const rawParts = Array.isArray(src?.discount_parts) ? src.discount_parts : [];
+  const offers: DetailOffer[] = rawParts
+    .map((part: any, index: number) => {
+      const type = String(part?.type ?? part?.discount_type ?? '').toLowerCase();
+      const isPercent = type === 'percent' || type === 'percentage';
+      const isFlat = type === 'flat' || type === 'amount' || type === 'fixed';
+      const amount = toDetailPositive(part?.amount);
+      const value = toDetailPositive(part?.value ?? part?.discount_value) || (isFlat ? amount : 0);
+      const label =
+        String(part?.label ?? part?.discount_label ?? '').trim() ||
+        (isPercent ? 'Percentage discount' : 'Special offer');
+      const token = isPercent
+        ? value
+          ? `${formatDetailNumber(value)}%`
+          : ''
+        : isFlat
+        ? value
+          ? formatDetailPrice(value)
+          : ''
+        : extractOfferToken(label);
+      let detail = '';
+      if (isPercent) {
+        detail = token ? `${token} OFF` : '';
+      } else if (isFlat) {
+        detail = token ? `FLAT ${token}` : '';
+      } else if (token) {
+        detail = token;
+      }
+      return { key: `${label}-${index}`, label, detail, token, amount };
+    })
+    .filter((offer: DetailOffer) => offer.label || offer.amount > 0);
+
+  if (offers.length > 0) return offers;
+
+  const rawLabel = String(src?.discount_label ?? src?.label ?? '').trim();
+  const labelParts = rawLabel
+    .split('+')
+    .map((part: string) => part.trim())
+    .filter(Boolean);
+  if (labelParts.length > 0) {
+    return labelParts.map((label: string, index: number) => {
+      const token = extractOfferToken(label);
+      return {
+        key: `${label}-${index}`,
+        label,
+        detail: token ? `${token} OFF` : '',
+        token,
+        amount: 0,
+      };
+    });
+  }
+
+  const savings = originalPrice > sellingPrice ? originalPrice - sellingPrice : 0;
+  if (savings > 0) {
+    return [
+      {
+        key: 'total-savings',
+        label: 'Special offer',
+        detail: 'Total savings',
+        token: '',
+        amount: savings,
+      },
+    ];
+  }
+  return [];
+};
 
 export const ProductDetailsScreen: React.FC = () => {
   const navigation = useNavigation<any>();
@@ -159,43 +278,35 @@ export const ProductDetailsScreen: React.FC = () => {
 
   const getProductPriceInfo = (product: any) => {
     const rateCharts = product?.rate_charts;
-    if (Array.isArray(rateCharts) && rateCharts.length > 0) {
-      const first = rateCharts[0];
-      const price =
-        first?.price ??
-        first?.rate ??
-        first?.amount ??
-        first?.selling_price ??
-        first?.dealer_price ??
-        first?.mrp_price ??
-        first?.mrp ??
-        0;
-      const unit =
-        first?.unit ??
-        first?.pack_size_unit ??
-        first?.uom ??
-        first?.unit_name ??
-        product?.unit;
-      const qty = first?.qty ?? first?.quantity ?? first?.pack_size ?? first?.pack_qty;
-      const explicitSize = first?.size ?? first?.packSize;
-      const pack =
-        explicitSize !== undefined &&
-        explicitSize !== null &&
-        String(explicitSize).trim()
-          ? String(explicitSize).trim()
-          : qty !== undefined && qty !== null && qty !== ''
-          ? `${qty} ${unit ? String(unit).trim() : ''}`.trim()
-          : undefined;
-      return {
-        price: Number(price) || 0,
-        unit: unit ? String(unit).trim() : 'Unit',
-        pack,
-        qty,
-      };
-    }
+    const first = Array.isArray(rateCharts) && rateCharts.length > 0 ? rateCharts[0] : null;
+    const src: any = first ?? product ?? {};
+    const listPrice = Number(src?.price ?? src?.list_price ?? src?.mrp_price ?? src?.mrp ?? 0) || 0;
+    const finalPriceRaw = src?.final_price;
+    const finalPrice = finalPriceRaw !== undefined && finalPriceRaw !== null && finalPriceRaw !== '' ? Number(finalPriceRaw) : NaN;
+    const hasDiscount = Number.isFinite(finalPrice) && listPrice > 0 && finalPrice < listPrice;
+    const base = src?.rate ?? src?.amount ?? src?.selling_price ?? src?.dealer_price ?? 0;
+    const price = hasDiscount ? finalPrice : (Number(listPrice || base) || 0);
+    const discountPercent = hasDiscount
+      ? getDetailDiscountPercent(listPrice, price)
+      : 0;
+    const discountParts = hasDiscount
+      ? getDetailOffers(src, listPrice, price)
+      : [];
+    const qty = src?.qty ?? src?.quantity;
+    const unit = src?.unit ? String(src.unit).trim() : (product?.unit ? String(product.unit).trim() : '');
+    const explicitSize = src?.size ?? src?.packSize;
+    const pack = explicitSize
+      ? String(explicitSize).trim()
+      : qty !== undefined && qty !== null && unit
+        ? `${qty} ${unit}`.trim()
+        : (unit || (product?.size ? String(product.size).trim() : ''));
     return {
-      price: Number(product?.price ?? 0) || 0,
-      unit: product?.unit ? String(product.unit).trim() : 'Unit',
+      price,
+      originalPrice: hasDiscount ? listPrice : undefined,
+      discountPercent,
+      discountParts,
+      unit,
+      pack,
     };
   };
 
@@ -206,60 +317,54 @@ export const ProductDetailsScreen: React.FC = () => {
           const explicitSize = rc?.size ?? rc?.packSize;
           const unit = rc?.unit ?? priceInfo.unit;
           const qty = rc?.qty ?? rc?.quantity ?? rc?.pack_size;
-          const rawPrice =
-            rc?.price ??
-            rc?.rate ??
-            rc?.amount ??
-            rc?.selling_price ??
-            rc?.dealer_price ??
-            rc?.mrp_price ??
-            rc?.mrp ??
-            priceInfo.price;
+          const listP = Number(rc?.price ?? rc?.list_price ?? rc?.mrp_price ?? rc?.mrp ?? 0) || 0;
+          const finRaw = rc?.final_price;
+          const fin = finRaw !== undefined && finRaw !== null && finRaw !== '' ? Number(finRaw) : NaN;
+          const hasDisc = Number.isFinite(fin) && listP > 0 && fin < listP;
+          const rawPrice = hasDisc ? fin : (rc?.rate ?? rc?.amount ?? rc?.selling_price ?? rc?.dealer_price ?? rc?.price ?? priceInfo.price);
           const optionPrice = Number(rawPrice);
+          const originalPrice = hasDisc ? listP : undefined;
+          const effectivePrice = Number.isFinite(optionPrice)
+            ? optionPrice
+            : priceInfo.price;
+          const discountPercent = hasDisc
+            ? getDetailDiscountPercent(listP, effectivePrice)
+            : 0;
+          const discountParts = hasDisc
+            ? getDetailOffers(rc, listP, effectivePrice)
+            : [];
           const hasExplicitSize =
             explicitSize !== undefined &&
             explicitSize !== null &&
-            Boolean(String(explicitSize).trim());
-          const label = hasExplicitSize
-            ? String(explicitSize).trim()
-            : qty !== undefined && qty !== null && qty !== ''
-            ? `${qty} ${unit ? String(unit).trim() : ''}`.trim()
-            : unit
-            ? String(unit).trim()
-            : '';
-          const size = hasExplicitSize
-            ? String(explicitSize).trim()
-            : unit
-            ? String(unit).trim()
-            : label;
-          const rateChartId = getRateChartId(rc);
-          return label && size
-            ? {
-                label,
-                size,
-                price: Number.isFinite(optionPrice)
-                  ? optionPrice
-                  : priceInfo.price,
-                rateChartId,
-              }
-            : null;
+            String(explicitSize).trim();
+          const hasQty =
+            qty !== undefined && qty !== null && String(qty).trim() !== '';
+          const normalizedUnit = unit ? String(unit).trim() : '';
+          const base = {
+            rateChartId: getRateChartId(rc),
+            price: effectivePrice,
+            originalPrice,
+            discountPercent,
+            discountParts,
+          };
+          let label = '';
+          if (hasExplicitSize) label = String(explicitSize).trim();
+          else if (hasQty && normalizedUnit) label = `${String(qty).trim()} ${normalizedUnit}`.trim();
+          else if (normalizedUnit) label = normalizedUnit;
+          if (!label) return null;
+          return { label, size: label, ...base };
         })
         .filter(
-          (option): option is {
-            label: string;
-            size: string;
-            price: number;
-            rateChartId: string | number | undefined;
-          } => option !== null,
+          (option: any) => option !== null && typeof option.label === 'string' && option.label.trim().length > 0,
         )
     : [];
-  const packSizesFromApi = packOptions.map(option => option.label);
+  const packSizesFromApi = packOptions.map((option: any) => option.label);
   const selectedPackOption =
-    packOptions.find(option => option.label === selectedPack) ?? packOptions[0];
+    packOptions.find((option: any) => option.label === selectedPack) ?? (packOptions[0] as any);
   const selectedSize = selectedPackOption?.size;
   const selectedRateChartId = selectedPackOption?.rateChartId;
   const price = selectedPackOption?.price ?? priceInfo.price;
-  const mrp = price > 0 ? Math.round(price * 1.1) : 0;
+  const mrp = (selectedPackOption as any)?.originalPrice ?? (priceInfo as any).originalPrice;
   const defaultPack =
     priceInfo.pack ||
     (priceInfo.unit ? `1 ${priceInfo.unit}`.trim() : '1 L');
@@ -345,6 +450,31 @@ export const ProductDetailsScreen: React.FC = () => {
   }, [activeTab, product.description, product.extraInfo, documents.length]);
 
   const totalPrice = product.price * quantity;
+  const hasPriceDiscount = Boolean(mrp && mrp > price);
+  const originalTotal = hasPriceDiscount ? mrp * quantity : 0;
+  const savings = hasPriceDiscount ? Math.max(0, originalTotal - totalPrice) : 0;
+  const unitSavings = hasPriceDiscount ? Math.max(0, mrp - price) : 0;
+  const discountPercent =
+    (selectedPackOption as any)?.discountPercent ??
+    (priceInfo as any).discountPercent ??
+    getDetailDiscountPercent(mrp ?? 0, price);
+  const discountParts: DetailOffer[] =
+    (selectedPackOption as any)?.discountParts ??
+    (priceInfo as any).discountParts ??
+    [];
+  const offerTokens = discountParts
+    .map(offer => offer.token)
+    .filter(Boolean);
+  const bottomOfferSummary = offerTokens.length
+    ? `${offerTokens.join(' + ')} OFF`
+    : '';
+  const heroOfferToken = discountParts[0]?.token ?? '';
+  const heroOfferLabel = heroOfferToken
+    ? `${heroOfferToken} OFF`
+    : discountParts.length === 0 && discountPercent > 0
+    ? `${formatDetailNumber(discountPercent)}% OFF`
+    : '';
+  const moreOffersCount = Math.max(0, discountParts.length - 1);
   const cartMutationPending = isMutating(
     getCartProductMutationKey({
       id: product.id,
@@ -485,6 +615,21 @@ export const ProductDetailsScreen: React.FC = () => {
 
           {/* Image Gallery */}
           <View style={styles.heroWrap}>
+            {hasPriceDiscount && heroOfferLabel ? (
+              <View style={styles.heroOfferStack} pointerEvents="none">
+                <View style={styles.heroOfferBadge}>
+                  <Text style={styles.heroOfferText}>{heroOfferLabel}</Text>
+                </View>
+                {moreOffersCount > 0 ? (
+                  <View style={styles.heroOfferBadge}>
+                    <Text style={styles.heroOfferSubText}>
+                      + {moreOffersCount} more{' '}
+                      {moreOffersCount === 1 ? 'offer' : 'offers'}
+                    </Text>
+                  </View>
+                ) : null}
+              </View>
+            ) : null}
             <WishlistButton
               product={{
                 id: product.id,
@@ -561,6 +706,109 @@ export const ProductDetailsScreen: React.FC = () => {
                     <Text style={styles.tagText}>{tag}</Text>
                   </View>
                 ))}
+              </View>
+            ) : null}
+
+            {price > 0 ? (
+              <View style={styles.priceCard}>
+                <View style={styles.priceCardHeader}>
+                  <View style={styles.priceCardTitleRow}>
+                    <Text style={styles.priceCardEyebrow}>Best price</Text>
+                    {selectedPackOption?.label ? (
+                      <View style={styles.packChip}>
+                        <Text style={styles.packChipText}>
+                          {selectedPackOption.label} pack
+                        </Text>
+                      </View>
+                    ) : null}
+                  </View>
+                  {/* {hasPriceDiscount && discountPercent > 0 ? (
+                    <View style={styles.discountPill} pointerEvents="none">
+                      <Text style={styles.discountPillText}>
+                        {formatDetailNumber(discountPercent)}% OFF
+                      </Text>
+                    </View>
+                  ) : null} */}
+                </View>
+
+                <View style={styles.priceRow}>
+                  <Text style={styles.priceValue}>{formatDetailPrice(price)}</Text>
+                  {hasPriceDiscount && mrp ? (
+                    <Text style={styles.priceMrp}> {formatDetailPrice(mrp)}</Text>
+                  ) : null}
+                </View>
+
+                {hasPriceDiscount && unitSavings > 0 ? (
+                  <View style={styles.savingsStrip}>
+                    <Tag size={scale(13)} color={colors.success} strokeWidth={2.2} />
+                    <Text style={styles.savingsStripText}>
+                      You save {formatDetailPrice(unitSavings)} on this product.
+                      {/* {discountPercent > 0
+                        ? ` (${formatDetailNumber(discountPercent)}%)`
+                        : ''} */}
+                    </Text>
+                  </View>
+                ) : null}
+
+                {discountParts.length > 0 ? (
+                  <View style={styles.offersBox}>
+                    <View style={styles.offersHeader}>
+                      <Text style={styles.offersHeading}>Available Offers</Text>
+                      <View style={styles.offersCountPill}>
+                        <Text style={styles.offersCountText}>
+                          {discountParts.length}{' '}
+                          {discountParts.length === 1 ? 'offer' : 'offers'}
+                        </Text>
+                      </View>
+                    </View>
+
+                    {discountParts.map(offer => (
+                      <View key={offer.key} style={styles.offerRow}>
+                        <View style={styles.offerIconWrap}>
+                          {offer.detail.includes('%') ? (
+                            <Percent
+                              size={scale(13)}
+                              color={colors.primary}
+                              strokeWidth={2.3}
+                            />
+                          ) : (
+                            <Tag
+                              size={scale(13)}
+                              color={colors.primary}
+                              strokeWidth={2.3}
+                            />
+                          )}
+                        </View>
+                        <View style={styles.offerInfo}>
+                          <Text style={styles.offerLabel}>{offer.label}</Text>
+                          {offer.detail ? (
+                            <Text style={styles.offerDetail}>{offer.detail}</Text>
+                          ) : null}
+                        </View>
+                        {offer.amount > 0 ? (
+                          <Text style={styles.offerAmount}>
+                            -{formatDetailPrice(offer.amount)}
+                          </Text>
+                        ) : (
+                          <Check
+                            size={scale(14)}
+                            color={colors.success}
+                            strokeWidth={2.5}
+                          />
+                        )}
+                      </View>
+                    ))}
+
+                    {discountParts.length > 1 && unitSavings > 0 ? (
+                      <View style={styles.offerTotalRow}>
+                        <Text style={styles.offerTotalLabel}>Total savings</Text>
+                        <Text style={styles.offerTotalValue}>
+                          {formatDetailPrice(unitSavings)}
+                        </Text>
+                      </View>
+                    ) : null}
+                  </View>
+                ) : null}
               </View>
             ) : null}
 
@@ -747,17 +995,32 @@ export const ProductDetailsScreen: React.FC = () => {
               </Text>
               <View style={styles.bottomPriceRow}>
                 <Text style={styles.bottomPrice}>
-                  {product.price > 0 ? formatPrice(totalPrice) : 'On request'}
+                  {product.price > 0 ? formatDetailPrice(totalPrice) : 'On request'}
                 </Text>
+                {hasPriceDiscount ? (
+                  <Text style={styles.bottomMrp}>
+                    {formatDetailPrice(originalTotal)}
+                  </Text>
+                ) : null}
               </View>
-              {/* {product.price > 0 ? (
-                <Text style={styles.bottomQtyText}>
-                  {quantity} × {formatPrice(product.price)}
-                  {selectedPack || product.unit
-                    ? ` / ${selectedPack || product.unit}`
-                    : ''}
-                </Text>
-              ) : null} */}
+              {hasPriceDiscount && savings > 0 ? (
+                <View style={styles.bottomSavingsRow}>
+                  <Tag
+                    size={scale(11)}
+                    color={colors.success}
+                    strokeWidth={1.9}
+                  />
+                  <Text style={styles.bottomSavingsText}>
+                    {bottomOfferSummary ? (
+                      <>
+                        {bottomOfferSummary}
+                        <Text style={styles.bottomSavingsSeparator}> · </Text>
+                      </>
+                    ) : null}
+                    Save {formatDetailPrice(savings)}
+                  </Text>
+                </View>
+              ) : null}
             </View>
             <View style={styles.footerQuantity}>
               <Text style={styles.footerQuantityLabel}>Qty</Text>
@@ -973,7 +1236,7 @@ const styles = StyleSheet.create({
     backgroundColor: '#F1F5F9',
     borderRadius: radius.pill,
     paddingHorizontal: scale(12),
-    paddingVertical: scale(5),
+    paddingVertical: scale(3),
     borderWidth: 1,
     borderColor: '#E2E8F0',
   },
@@ -981,6 +1244,215 @@ const styles = StyleSheet.create({
     fontSize: scale(11),
     fontWeight: '600',
     color: '#475569',
+  },
+  heroOfferStack: {
+    position: 'absolute',
+    top: scale(12),
+    left: scale(12),
+    alignItems: 'flex-start',
+    gap: scale(1),
+    zIndex: 10,
+  },
+  heroOfferBadge: {
+    backgroundColor: '#FFD34D',
+    borderRadius: scale(6),
+    paddingHorizontal: scale(7),
+    paddingVertical: scale(2),
+    elevation: 1,
+    shadowColor: '#1A1A1A',
+    shadowOffset: { width: 0, height: scale(2) },
+    shadowOpacity: 0.14,
+    shadowRadius: scale(3),
+  },
+  heroOfferMoreBadge: {
+    backgroundColor: '#FFD34D',
+    borderRadius: scale(6),
+    paddingHorizontal: scale(9),
+    paddingVertical: scale(4),
+    elevation: 2,
+    shadowColor: '#1A1A1A',
+    shadowOffset: { width: 0, height: scale(1) },
+    shadowOpacity: 0.1,
+    shadowRadius: scale(2),
+  },
+  heroOfferText: {
+    fontSize: scale(10),
+    fontWeight: '700',
+    color: '#1A1A1A',
+  },
+  heroOfferSubText: {
+    fontSize: scale(9),
+    fontWeight: '700',
+    color: '#4A3A00',
+  },
+  priceCard: {
+    backgroundColor: '#FFFFFF',
+    borderRadius: radius.lg,
+    borderWidth: 1,
+    borderColor: colors.borderLight,
+    padding: spacing.md,
+    marginBottom: spacing.lg,
+    elevation: 1,
+    shadowColor: colors.shadow,
+    shadowOffset: { width: 0, height: scale(2) },
+    shadowOpacity: 0.05,
+    shadowRadius: scale(5),
+  },
+  priceCardHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: scale(8),
+  },
+  priceCardTitleRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    flexShrink: 1,
+    gap: scale(6),
+  },
+  priceCardEyebrow: {
+    fontSize: scale(11),
+    fontWeight: '700',
+    color: colors.textSecondary,
+    textTransform: 'uppercase',
+    letterSpacing: 0.4,
+  },
+  packChip: {
+    backgroundColor: colors.primaryLight,
+    borderRadius: radius.pill,
+    paddingHorizontal: scale(8),
+    paddingVertical: scale(3),
+  },
+  packChipText: {
+    fontSize: scale(10),
+    fontWeight: '800',
+    color: colors.primary,
+  },
+  discountPill: {
+    backgroundColor: '#FFD34D',
+    borderRadius: radius.pill,
+    paddingHorizontal: scale(10),
+    paddingVertical: scale(4),
+  },
+  discountPillText: {
+    fontSize: scale(11),
+    fontWeight: '800',
+    color: '#1A1A1A',
+  },
+  priceRow: {
+    flexDirection: 'row',
+    alignItems: 'baseline',
+    flexWrap: 'wrap',
+    gap: scale(8),
+    // marginTop: scale(8),
+  },
+  priceValue: {
+    fontSize: scale(20),
+    fontWeight: '700',
+    color: colors.primary,
+    letterSpacing: -0.6,
+  },
+  priceMrp: {
+    fontSize: scale(12),
+    fontWeight: '600',
+    color: colors.textMuted,
+    textDecorationLine: 'line-through',
+  },
+  savingsStrip: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    alignSelf: 'flex-start',
+    gap: scale(5),
+    backgroundColor: colors.successLight,
+    borderRadius: radius.sm,
+    paddingHorizontal: scale(9),
+    paddingVertical: scale(6),
+    marginTop: scale(9),
+  },
+  savingsStripText: {
+    fontSize: scale(11),
+    fontWeight: '700',
+    color: colors.success,
+  },
+  offersBox: {
+    marginTop: spacing.md,
+    borderTopWidth: 1,
+    borderTopColor: colors.borderLight,
+    paddingTop: spacing.md,
+    gap: scale(10),
+  },
+  offersHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: scale(8),
+  },
+  offersHeading: {
+    fontSize: scale(12.5),
+    fontWeight: '800',
+    color: colors.text,
+  },
+  offersCountPill: {
+    backgroundColor: colors.accentLight,
+    borderRadius: radius.pill,
+    paddingHorizontal: scale(8),
+    paddingVertical: scale(3),
+  },
+  offersCountText: {
+    fontSize: scale(10),
+    fontWeight: '800',
+    color: colors.accentDark,
+  },
+  offerRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: scale(9),
+  },
+  offerIconWrap: {
+    width: scale(28),
+    height: scale(28),
+    borderRadius: scale(8),
+    backgroundColor: colors.accentLight,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  offerInfo: {
+    flex: 1,
+    flexShrink: 1,
+  },
+  offerLabel: {
+    fontSize: scale(12),
+    fontWeight: '700',
+    color: colors.text,
+  },
+  offerDetail: {
+    fontSize: scale(10.5),
+    fontWeight: '600',
+    color: colors.textSecondary,
+    marginTop: scale(2),
+  },
+  offerAmount: {
+    fontSize: scale(12),
+    fontWeight: '800',
+    color: colors.success,
+  },
+  offerTotalRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    borderTopWidth: 1,
+    borderTopColor: colors.borderLight,
+    paddingTop: scale(8),
+  },
+  offerTotalLabel: {
+    fontSize: scale(11.5),
+    fontWeight: '700',
+    color: colors.textSecondary,
+  },
+  offerTotalValue: {
+    fontSize: scale(13),
+    fontWeight: '800',
+    color: colors.success,
   },
   tabsRow: {
     flexDirection: 'row',
@@ -1226,7 +1698,7 @@ const styles = StyleSheet.create({
   bottomPriceLabel: {
     fontSize: scale(11),
     fontWeight: '700',
-    color: '#64748B',
+    color: colors.textSecondary,
     marginBottom: scale(2),
   },
   bottomPriceRow: {
@@ -1237,8 +1709,33 @@ const styles = StyleSheet.create({
   bottomPrice: {
     fontSize: scale(19),
     fontWeight: '800',
-    color: '#102A43',
+    color: colors.primary,
     letterSpacing: -0.5,
+  },
+  bottomMrp: {
+    fontSize: scale(12),
+    fontWeight: '600',
+    color: colors.textMuted,
+    textDecorationLine: 'line-through',
+    marginLeft: scale(6),
+  },
+  bottomSavingsRow: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    gap: scale(5),
+    marginTop: scale(4),
+    flexShrink: 1,
+  },
+  bottomSavingsText: {
+    flexShrink: 1,
+    fontSize: scale(10.5),
+    fontWeight: '700',
+    color: colors.success,
+    lineHeight: scale(15),
+  },
+  bottomSavingsSeparator: {
+    color: colors.textMuted,
+    fontWeight: '600',
   },
   bottomQtyText: {
     fontSize: scale(11),

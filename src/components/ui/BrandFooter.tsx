@@ -60,12 +60,14 @@ const styles = StyleSheet.create({
   wrap: {
     paddingHorizontal: spacing.lg,
     paddingTop: scale(44),
+    // paddingBottom: spacing.lg,
   },
   line: {
     flexDirection: 'row',
     alignItems: 'center',
   },
   title: {
+    flexShrink: 1,
     fontSize: scale(36),
     lineHeight: scale(40),
     fontWeight: '800',

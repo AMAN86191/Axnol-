@@ -44,12 +44,12 @@ const OrderDetailsSkeleton: React.FC = () => {
       <Skeleton width={scale(60)} height={scale(12)} style={styles.sectionTitle} />
       <View style={styles.panel}>
         <View style={styles.itemRow}>
-          <Skeleton width={scale(50)} height={scale(50)} borderRadius={radius.md} />
+          <Skeleton width={scale(64)} height={scale(68)} borderRadius={radius.sm} />
           <View style={styles.itemInfo}>
-            <Skeleton width="70%" height={scale(12)} />
-            <Skeleton width="55%" height={scale(10)} style={styles.mt8} />
+            <Skeleton width="75%" height={scale(13)} />
+            <Skeleton width="45%" height={scale(15)} style={styles.mt8} />
+            <Skeleton width="60%" height={scale(10)} style={styles.mt8} />
           </View>
-          <Skeleton width={scale(64)} height={scale(13)} />
         </View>
       </View>
 

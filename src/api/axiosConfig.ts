@@ -55,6 +55,7 @@ const api = axios.create({
 api.interceptors.request.use(
   async config => {
     const token = await AsyncStorage.getItem('axnol_token');
+    console.log('[AXNOL_TOKEN]', token);
     if (token) {
       config.headers.Authorization = `Bearer ${token}`;
     }

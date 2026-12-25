@@ -9,9 +9,9 @@ import {
 import { useNavigation } from '@react-navigation/native';
 import { Heart, Trash2 } from 'lucide-react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { Image } from 'react-native';
 import CommonHeader from '../../components/ui/CommonHeader';
 import EmptyState from '../../components/ui/EmptyState';
+import ProductCard from '../../components/ui/ProductCard';
 import { toast } from '../../components/ui/ToastProvider';
 import { colors, radius, scale, spacing } from '../../theme';
 import { formatPrice } from '../../utils/formatPrice';
@@ -19,7 +19,6 @@ import { useAppSelector } from '../../store';
 import { selectWishlistItems } from './wishlistSelectors';
 import { useWishlist } from './useWishlist';
 import { useCart } from '../cart/useCart';
-import AddToCartButton from '../cart/components/AddToCartButton';
 import PageHero, { DEFAULT_HERO_IMAGES } from '../../components/ui/PageHero';
 import BrandFooter from '../../components/ui/BrandFooter';
 
@@ -27,7 +26,7 @@ export const WishlistScreen: React.FC = () => {
   const navigation = useNavigation<any>();
   const insets = useSafeAreaInsets();
   const items = useAppSelector(selectWishlistItems);
-  const { remove, clear } = useWishlist();
+  const { clear } = useWishlist();
   const { add, items: cartItems } = useCart();
   console.log('items :', items);
   const totalValue = items.reduce(
@@ -90,7 +89,9 @@ export const WishlistScreen: React.FC = () => {
         image: item.image,
         price: item.price,
         mrp: item.mrp,
+        discountLabel: item.discountLabel,
         unit: item.unit,
+        size: item.size ?? item.unit,
         rateChartId: item.rateChartId,
       });
       if (added) {
@@ -190,72 +191,24 @@ export const WishlistScreen: React.FC = () => {
 
         <View style={styles.grid}>
           {items.map(item => (
-            <View key={item.id} style={styles.card}>
-              <TouchableOpacity
-                style={styles.imgArea}
-                activeOpacity={0.85}
-                onPress={() => openProduct(item.id)}>
-                <Image
-                  source={{ uri: item.image }}
-                  style={styles.img}
-                  resizeMode="contain"
-                />
-              </TouchableOpacity>
-
-              <TouchableOpacity
-                style={styles.removeBtn}
-                activeOpacity={0.7}
-                hitSlop={{ top: 6, bottom: 6, left: 6, right: 6 }}
-                onPress={() => remove(item.id)}>
-                <Heart
-                  size={scale(14)}
-                  color="#EF4444"
-                  fill="#EF4444"
-                  strokeWidth={2}
-                />
-              </TouchableOpacity>
-
-              <Text style={styles.name} numberOfLines={1}>
-                {item.name}
-              </Text>
-              {item.code ? (
-                <Text style={styles.code} numberOfLines={1}>
-                  {item.code}
-                </Text>
-              ) : null}
-
-              <View style={styles.priceRow}>
-                <View style={styles.priceMain}>
-                  <Text style={styles.price}>{formatPrice(item.price)}</Text>
-                  {item.unit ? (
-                    <Text style={styles.unit}> / {item.unit}</Text>
-                  ) : null}
-                </View>
-                {item.mrp && item.mrp > item.price ? (
-                  <Text style={styles.mrp}>{formatPrice(item.mrp)}</Text>
-                ) : null}
-              </View>
-
-              <View style={styles.divider} />
-
-              <View style={styles.ctaRow}>
-                <AddToCartButton
-                  product={{
-                    id: item.id,
-                    name: item.name,
-                    code: item.code,
-                    image: item.image,
-                    price: item.price,
-                    mrp: item.mrp,
-                    unit: item.unit,
-                    rateChartId: item.rateChartId,
-                  }}
-                  compact
-                  disabled={Number(item.price) === 0}
-                  style={styles.addBtn}
-                />
-              </View>
-            </View>
+            <ProductCard
+              key={item.id}
+              style={styles.productCard}
+              product={{
+                id: item.id,
+                name: item.name,
+                code: item.code,
+                image: item.image,
+                price: item.price,
+                mrp: item.mrp,
+                discountLabel: item.discountLabel,
+                unit: item.unit,
+                qty: item.qty,
+                size: item.size,
+                rateChartId: item.rateChartId,
+              }}
+              onPress={() => openProduct(item.id)}
+            />
           ))}
         </View>
 
@@ -338,110 +291,8 @@ const styles = StyleSheet.create({
     justifyContent: 'space-between',
     gap: scale(10),
   },
-  card: {
-    width: '48.5%',
-    backgroundColor: '#FFFFFF',
-    borderRadius: scale(18),
-    borderWidth: 2,
-    borderColor: colors.border,
-    padding: scale(6),
-  },
-  imgArea: {
-    height: scale(122),
-    borderRadius: scale(14),
-    borderWidth: 1,
-    borderColor: '#E9F1FA',
-    alignItems: 'center',
-    justifyContent: 'center',
-    marginBottom: scale(10),
-    overflow: 'hidden',
-  },
-  img: {
-    width: scale(112),
-    height: scale(104),
-  },
-  removeBtn: {
-    position: 'absolute',
-    top: scale(12),
-    right: scale(12),
-    width: scale(25),
-    height: scale(25),
-    borderRadius: scale(14),
-    backgroundColor: '#FFFFFF',
-    borderWidth: 1,
-    borderColor: '#EDF1F7',
-    alignItems: 'center',
-    justifyContent: 'center',
-    shadowColor: '#0F172A',
-    shadowOffset: { width: 0, height: 1 },
-    shadowOpacity: 0.08,
-    shadowRadius: 3,
-    elevation: 1,
-    zIndex: 2,
-  },
-  name: {
-    fontSize: scale(13),
-    fontWeight: '800',
-    color: '#0F172A',
-    letterSpacing: -0.2,
-    lineHeight: scale(17),
-    marginBottom: scale(3),
-  },
-  code: {
-    fontSize: scale(9.5),
-    fontWeight: '600',
-    color: '#94A3B8',
-  },
-  priceRow: {
-    flexDirection: 'row',
-    alignItems: 'baseline',
-    justifyContent: 'space-between',
-    marginTop: scale(7),
-    marginBottom: scale(9),
-  },
-  priceMain: {
-    flexDirection: 'row',
-    alignItems: 'baseline',
-  },
-  price: {
-    fontSize: scale(16),
-    fontWeight: '800',
-    color: colors.primary,
-    letterSpacing: -0.3,
-  },
-  unit: {
-    fontSize: scale(9.5),
-    fontWeight: '600',
-    color: '#94A3B8',
-  },
-  mrp: {
-    fontSize: scale(10),
-    fontWeight: '600',
-    color: '#B0BEC5',
-    textDecorationLine: 'line-through',
-  },
-  divider: {
-    height: 1,
-    backgroundColor: '#F1F5F9',
-    marginBottom: scale(10),
-  },
-  ctaRow: {
-    flexDirection: 'row',
-    alignItems: 'stretch',
-    gap: scale(6),
-  },
-  detailsBtn: {
-    flex: 1,
-    paddingHorizontal: scale(4),
-    gap: scale(2),
-  },
-  addBtn: {
-    flex: 1,
-  },
-  detailsText: {
-    fontSize: scale(10),
-    fontWeight: '700',
-    flexShrink: 1,
+  productCard: {
+    width: '48%',
   },
 
 });

@@ -24,7 +24,11 @@ import {getProductById, ProductApi} from '../../api/ProductProvider';
 import {toast} from '../../components/ui/ToastProvider';
 import {useAppNotification} from '../../components/ui/NotificationProvider';
 import {getNetworkErrorKind, getNetworkErrorMessage} from '../../utils/apiError';
-import {getRateChartId} from '../../utils/productCardData';
+import {
+  formatDiscountLabel,
+  getDiscountBadgeLabel,
+  getRateChartId,
+} from '../../utils/productCardData';
 
 interface RateChartMeta {
   name?: string;
@@ -175,6 +179,8 @@ const enrichCartItem = async (item: CartItem): Promise<CartItem> => {
     packSize: meta.packSize ?? item.packSize,
     price: item.price > 0 ? item.price : meta.price ?? 0,
     mrp: item.mrp ?? meta.mrp,
+    discountLabel: item.discountLabel ?? undefined,
+    originalPrice: item.originalPrice ?? item.mrp ?? undefined,
   };
 };
 
@@ -189,13 +195,21 @@ const mapApiCartItem = (item: any): CartItem => {
   const price =
     Number(
       item?.unit_price ??
+        item?.final_price ??
         item?.price ??
         item?.rate ??
+        rateChart?.final_price ??
         rateChart?.price ??
         rateChart?.rate ??
+        product?.final_price ??
         product?.price ??
         0,
     ) || 0;
+  const rawOriginal =
+    item?.original_unit_price ?? item?.original_price;
+  const originalValue = Number(rawOriginal);
+  const originalPrice =
+    Number.isFinite(originalValue) && originalValue > price ? originalValue : undefined;
   const rawMrp =
     item?.mrp ??
     item?.mrp_price ??
@@ -204,7 +218,12 @@ const mapApiCartItem = (item: any): CartItem => {
     product?.mrp;
   const mrpValue = Number(rawMrp);
   const mrp =
-    Number.isFinite(mrpValue) && mrpValue > 0 ? mrpValue : undefined;
+    originalPrice ?? (Number.isFinite(mrpValue) && mrpValue > price ? mrpValue : undefined);
+  const discountLabel =
+    getDiscountBadgeLabel(rateChart, item, product) ??
+    (originalPrice
+      ? formatDiscountLabel(undefined, originalPrice, price)
+      : undefined);
   const unit =
     item?.unit ??
     rateChart?.unit ??
@@ -242,6 +261,8 @@ const mapApiCartItem = (item: any): CartItem => {
       '',
     image,
     price,
+    originalPrice,
+    discountLabel: discountLabel || undefined,
     mrp,
     unit,
     size: item?.size ?? item?.pack_size ?? unit,
@@ -279,6 +300,8 @@ const fillFromKnown = (
     size: item.size || match.size,
     packSize: item.packSize || match.packSize,
     mrp: item.mrp ?? match.mrp,
+    originalPrice: item.originalPrice ?? match.originalPrice,
+    discountLabel: item.discountLabel ?? match.discountLabel,
   };
 };
 
@@ -317,9 +340,19 @@ const parseCartResponse = (
     totalItems: toOptionalNumber(cartData.total_items),
     totalQty: toOptionalNumber(cartData.total_qty),
     totalPrice: toOptionalNumber(cartData.total_price),
+    discountTotal: toOptionalNumber(cartData.discount_total),
     gstRate: toOptionalNumber(cartData.gst_rate),
     gstAmount: toOptionalNumber(cartData.gst_amount),
+    roundOff: toOptionalNumber(cartData.round_off),
     grandTotal: toOptionalNumber(cartData.grand_total),
+    couponCode:
+      typeof cartData.coupon_code === 'string' && cartData.coupon_code.trim()
+        ? cartData.coupon_code.trim()
+        : null,
+    couponMessage:
+      typeof cartData.coupon_message === 'string' && cartData.coupon_message.trim()
+        ? cartData.coupon_message.trim()
+        : null,
   };
   const hasSummary = Object.values(summary).some(value => value !== undefined);
 
@@ -377,6 +410,36 @@ export const useCart = () => {
         dispatch(setCartLoading(true));
         const res = await getCart(force);
         const cartResponse = parseCartResponse(res);
+        if (cartResponse.summary) {
+          const s = cartResponse.summary;
+          const lineTotalSum = (cartResponse.items ?? []).reduce(
+            (sum, item: any) =>
+              sum + Number(item.line_total ?? item.lineTotal ?? 0),
+            0,
+          );
+          const computedGst =
+            Math.round(
+              ((s.totalPrice ?? 0) * (s.gstRate ?? 18) + Number.EPSILON) * 100,
+            ) / 100;
+          console.log('[Cart Calculation Check]', {
+            couponCode: s.couponCode ?? null,
+            lineTotalSum,
+            totalPrice: s.totalPrice,
+            discountTotal: s.discountTotal,
+            gstRate: s.gstRate,
+            gstAmount: s.gstAmount,
+            computedGst,
+            roundOff: s.roundOff ?? 0,
+            computedGrandTotal:
+              Math.round(
+                ((s.totalPrice ?? 0) +
+                  (s.gstAmount ?? computedGst) +
+                  (s.roundOff ?? 0)) *
+                  100,
+              ) / 100,
+            grandTotal: s.grandTotal,
+          });
+        }
         const mappedItems = (cartResponse.items ?? []).map(mapApiCartItem);
         const enrichedItems = await enrichCartItems(mappedItems);
         dispatch(

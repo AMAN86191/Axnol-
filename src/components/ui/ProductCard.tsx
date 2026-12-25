@@ -1,4 +1,4 @@
-import React from 'react';
+﻿import React from 'react';
 import {
   StyleProp,
   StyleSheet,
@@ -8,7 +8,7 @@ import {
   ViewStyle,
 } from 'react-native';
 import LinearGradient from 'react-native-linear-gradient';
-import { colors, scale } from '../../theme';
+import { colors, scale, shadows } from '../../theme';
 import { formatPrice } from '../../utils/formatPrice';
 import AddToCartButton from '../../features/cart/components/AddToCartButton';
 import WishlistButton from '../../features/wishlist/components/WishlistButton';
@@ -25,7 +25,93 @@ export interface ProductCardData {
   size?: string;
   rateChartId?: string | number;
   mrp?: number;
+  discountLabel?: string;
 }
+
+const splitDiscountParts = (value: string): string[] =>
+  value
+    .split(/\s*(?:\+|\||\/|,|;|\n)\s*/i)
+    .map(part => part.trim())
+    .filter(Boolean);
+
+const normalizeDiscountText = (value: string): string =>
+  value.replace(/\s+/g, ' ').trim().toUpperCase();
+
+const formatPrimaryDiscount = (label: string): string => {
+  let text = normalizeDiscountText(label).replace(/^\+\s*/, '').trim();
+  if (!text) return '';
+  if (/\bOFF\b/.test(text)) return text;
+  const token = text.match(
+    /(?:\d+(?:[.,]\d+)?\s*%|(?:₹|RS\.?|INR)\s*\d+(?:[.,]\d+)?)/i,
+  );
+  return token ? `${token[0].trim()} OFF` : `${text} OFF`;
+};
+
+const collectDiscountLabels = (product: ProductCardData): string[] => {
+  const raw = product as any;
+  const candidates: unknown[] = [
+    raw?.discountLabels,
+    raw?.discount_labels,
+    raw?.discounts,
+    raw?.offers,
+    product.discountLabel,
+  ];
+  const labels: string[] = [];
+
+  const pushLabel = (value: unknown) => {
+    if (value == null) return;
+    if (Array.isArray(value)) {
+      value.forEach(pushLabel);
+      return;
+    }
+    if (typeof value === 'object') {
+      const obj = value as any;
+      const text =
+        obj?.label ?? obj?.discountLabel ?? obj?.discount_label ?? obj?.text ?? obj?.name;
+      if (typeof text === 'string' && text.trim()) {
+        splitDiscountParts(text).forEach(part => labels.push(part));
+      }
+      return;
+    }
+    if (typeof value === 'string') {
+      splitDiscountParts(value).forEach(part => labels.push(part));
+    }
+  };
+
+  candidates.forEach(pushLabel);
+
+  const seen = new Set<string>();
+  return labels
+    .map(normalizeDiscountText)
+    .filter(label => {
+      const key = label.toLowerCase();
+      if (!label || seen.has(key)) return false;
+      seen.add(key);
+      return true;
+    });
+};
+
+const DiscountBadge: React.FC<{
+  primaryText: string;
+  moreOffers: number;
+}> = ({ primaryText, moreOffers }) => {
+  if (!primaryText) return null;
+
+  return (
+    <View style={styles.discountBadge} pointerEvents="none">
+      <View style={styles.offerBadge}>
+        <Text style={styles.offerBadgeText}>{primaryText}</Text>
+      </View>
+      {moreOffers > 0 ? (
+        <View style={styles.offerBadge}>
+          <Text style={styles.offerBadgeText}>
+            {`+ ${moreOffers} more ${moreOffers === 1 ? 'offer' : 'offers'}`}
+          </Text>
+        </View>
+      ) : null}
+    </View>
+  );
+};
 
 interface ProductCardProps {
   product: ProductCardData;
@@ -43,6 +129,18 @@ export const ProductCard: React.FC<ProductCardProps> = ({
   gradientImage = false,
 }) => {
   const price = Number(product.price);
+  const originalPrice = Number(product.mrp);
+  const hasDiscount = Number.isFinite(originalPrice) && originalPrice > price;
+  const savings = hasDiscount ? originalPrice - price : 0;
+  const fallbackDiscount = hasDiscount
+    ? product.discountLabel?.trim() ||
+      `${Math.round((savings / originalPrice) * 100)}% off`
+    : undefined;
+  const discountLabels = hasDiscount ? collectDiscountLabels(product) : [];
+  const primaryText = hasDiscount
+    ? formatPrimaryDiscount(discountLabels[0] ?? fallbackDiscount ?? '')
+    : '';
+  const moreOffers = hasDiscount ? Math.max(0, discountLabels.length - 1) : 0;
 
   if (!Number.isFinite(price) || price <= 0) {
     return null;
@@ -54,19 +152,41 @@ export const ProductCard: React.FC<ProductCardProps> = ({
     image: product.image,
     price: product.price,
     mrp: product.mrp,
+    discountLabel: product.discountLabel,
     unit: product.unit,
     size: product.size ?? product.unit,
     rateChartId: product.rateChartId,
   } as any;
 
+  const qty =
+    product.qty !== undefined &&
+    product.qty !== null &&
+    String(product.qty).trim() !== ''
+      ? String(product.qty).trim()
+      : undefined;
+  const unit =
+    product.unit && product.unit.trim() && product.unit.trim() !== 'Unit'
+      ? product.unit.trim()
+      : undefined;
+  const quantityLabel = [qty, unit].filter(Boolean).join(' ') || undefined;
+
   const image = (
     <>
-      <WishlistButton product={cartProduct} style={styles.favBtn} />
+      <View pointerEvents="none" style={styles.imageShadow} />
       <CachedImage
         uri={product.image}
         style={styles.img}
         resizeMode="contain"
       />
+      <WishlistButton
+        product={cartProduct}
+        containerSize={26}
+        size={14}
+        style={styles.favBtn}
+      />
+      <View style={styles.discountBadgeArea}>
+        <DiscountBadge primaryText={primaryText} moreOffers={moreOffers} />
+      </View>
     </>
   );
 
@@ -91,22 +211,34 @@ export const ProductCard: React.FC<ProductCardProps> = ({
         {product.name}
       </Text>
 
+      <Text style={styles.quantity} numberOfLines={1}>
+        {quantityLabel ?? ''}
+      </Text>
+
       <View style={styles.priceRow}>
-        <Text style={styles.price}>{formatPrice(product.price)}</Text>
-        {product.qty || product.unit ? (
-          <Text style={styles.unit}>
-            {' '}
-            / {product.qty ? `${product.qty}${product.unit ? product.unit : ''}` : product.unit}
+        <View style={styles.priceDetails}>
+          <Text style={styles.price} numberOfLines={1}>
+            {formatPrice(product.price)}
           </Text>
+          {hasDiscount ? (
+            <Text style={styles.mrp} numberOfLines={1}>
+              {formatPrice(originalPrice)}
+            </Text>
+          ) : null}
+        </View>
+        {hasDiscount ? (
+          <View style={styles.savingsBadge}>
+            <Text style={styles.savingsText} numberOfLines={1}>
+              Save {formatPrice(savings)}
+            </Text>
+          </View>
         ) : null}
       </View>
-
-      <View style={styles.divider} />
-
       <AddToCartButton
         product={cartProduct}
         compact
         disabled={Number(product.price) === 0}
+        style={styles.cartButton}
       />
     </TouchableOpacity>
   );
@@ -114,73 +246,137 @@ export const ProductCard: React.FC<ProductCardProps> = ({
 
 const styles = StyleSheet.create({
   card: {
-    borderRadius: scale(18),
-    borderWidth: 2,
-    borderColor: colors.border,
-    padding: scale(6),
+    backgroundColor: '#FFFFFF',
+    borderRadius: scale(17),
+    padding: scale(9),
+    ...shadows.small,
   },
   imgArea: {
-    height: scale(122),
-    borderRadius: scale(14),
-    borderWidth: 1,
-    borderColor: '#E9F1FA',
+    height: scale(128),
+    borderRadius: scale(13),
+    backgroundColor: '#F5F8FC',
     alignItems: 'center',
     justifyContent: 'center',
-    marginBottom: scale(10),
+    paddingTop: scale(25),
+    paddingBottom: scale(5),
+    paddingHorizontal: scale(7),
+    marginBottom: scale(8),
     overflow: 'hidden',
   },
   img: {
-    width: scale(112),
-    height: scale(104),
+    width: '90%',
+    height: '90%',
+    zIndex: 1,
+  },
+  imageShadow: {
+    position: 'absolute',
+    bottom: scale(7),
+    width: '54%',
+    height: scale(8),
+    borderRadius: scale(50),
+    backgroundColor: '#AAB7C8',
+    opacity: 0.28,
   },
   favBtn: {
     position: 'absolute',
+    top: scale(5),
+    left: scale(7),
+    borderRadius: scale(10),
+    zIndex: 3,
+  },
+  discountBadgeArea: {
+    position: 'absolute',
     top: scale(6),
-    right: scale(6),
-    width: scale(25),
-    height: scale(25),
-    borderRadius: scale(14),
-    backgroundColor: '#FFFFFF',
-    borderWidth: 1,
-    borderColor: '#EDF1F7',
-    alignItems: 'center',
-    justifyContent: 'center',
-    shadowColor: '#0F172A',
-    shadowOffset: { width: 0, height: 1 },
-    shadowOpacity: 0.08,
-    shadowRadius: 3,
-    elevation: 1,
-    zIndex: 2,
+    right: scale(0),
+    // left: scale(38),
+    alignItems: 'flex-end',
+    zIndex: 3,
+  },
+  discountBadge: {
+    alignSelf: 'flex-end',
+    alignItems: 'flex-end',
+    gap: scale(1),
+  },
+  offerBadge: {
+    backgroundColor: '#FFD34D',
+    // borderRadius: scale(5),
+    borderTopLeftRadius: scale(5),
+    borderBottomLeftRadius: scale(5),
+    paddingHorizontal: scale(4),
+    paddingVertical: scale(2),
+    alignSelf: 'flex-end',
+  },
+  offerBadgeText: {
+    fontSize: scale(8.5),
+    fontWeight: '700',
+    letterSpacing: 0.1,
+    color: '#1A1A1A',
+    includeFontPadding: false,
   },
   name: {
-    fontSize: scale(13),
-    fontWeight: '800',
-    color: '#0F172A',
-    letterSpacing: -0.2,
-    lineHeight: scale(17),
-    marginBottom: scale(3),
+    // height: scale(36),
+    fontSize: scale(11.5),
+    fontWeight: '700',
+    color: colors.text,
+    letterSpacing: -0.1,
+    lineHeight: scale(16.5),
+    marginBottom: scale(2),
+  },
+  quantity: {
+    height: scale(16),
+    fontSize: scale(11),
+    fontWeight: '500',
+    color: colors.textSecondary,
+    lineHeight: scale(15),
+    marginBottom: scale(6),
   },
   priceRow: {
     flexDirection: 'row',
-    alignItems: 'baseline',
-    marginTop: scale(4),
-    marginBottom: scale(9),
+    alignItems: 'center',
+    minHeight: scale(24),
+    flexWrap: 'wrap',
+    rowGap: scale(3),
+    marginBottom: scale(5),
+  },
+  priceDetails: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    flexShrink: 1,
+    minWidth: 0,
   },
   price: {
-    fontSize: scale(16),
-    fontWeight: '800',
+    fontSize: scale(14),
+    fontWeight: '700',
     color: colors.primary,
     letterSpacing: -0.3,
+    flexShrink: 0,
   },
-  unit: {
-    fontSize: scale(9.5),
+  mrp: {
+    fontSize: scale(11),
     fontWeight: '600',
-    color: '#94A3B8',
+    color: colors.textMuted,
+    textDecorationLine: 'line-through',
+    marginLeft: scale(5),
+    flexShrink: 1,
   },
-  divider: {
-    height: 1,
-    backgroundColor: '#F1F5F9',
-    marginBottom: scale(10),
+  savingsBadge: {
+    alignSelf: 'center',
+    marginLeft: 'auto',
+    maxWidth: '100%',
+    backgroundColor: '#E7F7E8',
+    borderRadius: scale(8),
+    paddingHorizontal: scale(7),
+    paddingVertical: scale(4),
+  },
+  savingsText: {
+    fontSize: scale(9),
+    fontWeight: '700',
+    color: '#176B35',
+    flexShrink: 1,
+  },
+  cartButton: {
+    height: scale(35),
+    borderRadius: scale(11),
   },
 });
 

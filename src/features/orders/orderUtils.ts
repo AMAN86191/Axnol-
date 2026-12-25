@@ -89,6 +89,9 @@ export const getOrderAddress = (order: OrderRecord): string =>
     .filter(Boolean)
     .join(', ');
 
+export const getInvoicePdfUrl = (order: OrderRecord): string =>
+  String(order.invoicePdfUrl || order.invoice_pdf_url || '').trim();
+
 export const getOrderErrorMessage = (error: any): string => {
   if (typeof error === 'string') return error;
   const message = error?.message;

@@ -32,8 +32,8 @@ export const NotificationProvider: React.FC<{children: React.ReactNode}> = ({chi
   const [wishlistVisible, setWishlistVisible] = useState(false);
   const [cartProduct, setCartProduct] = useState<CartProduct | undefined>();
   const [wishlistPayload, setWishlistPayload] = useState<WishlistPayload>({action: 'added'});
-  const cartTimer = useRef<NodeJS.Timeout | null>(null);
-  const wishlistTimer = useRef<NodeJS.Timeout | null>(null);
+  const cartTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const wishlistTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const showCartNotification = useCallback((payload?: CartProduct | {product?: CartProduct}) => {
     if (cartTimer.current) clearTimeout(cartTimer.current);

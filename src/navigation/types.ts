@@ -119,15 +119,19 @@ export type CatalogueStackParamList = {
 export type OrdersStackParamList = {
   OrdersList: undefined;
   OrderDetails: {orderId: string};
+  InvoicePreview: {url: string; title?: string};
 };
 
 export type ProfileStackParamList = {
   ProfileMain: undefined;
   EditProfile: undefined;
+  ChangePassword: undefined;
   ForgotPassword: ForgotPasswordParams;
   PricingRequests: undefined;
   ContactUs: undefined;
   About: undefined;
+  Addresses: undefined;
+  AddressForm: {address?: import('../api/AddressProvider').DeliveryAddress} | undefined;
 };
 
 export type MainDrawerParamList = {
@@ -144,10 +148,16 @@ export type MainStackParamList = {
   About: undefined;
   TermsConditions: undefined;
   PrivacyPolicy: undefined;
+  Contracts: undefined;
+  ContractDetails: {contractId: number | string};
+  ContractPdf: {url: string; title?: string};
+  Addresses: undefined;
+  AddressForm: {address?: import('../api/AddressProvider').DeliveryAddress} | undefined;
 };
 
 export type RootStackParamList = {
   Auth: NavigatorScreenParams<AuthStackParamList>;
+  CompleteProfile: undefined;
   Main: NavigatorScreenParams<MainStackParamList>;
 };
 

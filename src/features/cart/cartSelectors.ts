@@ -9,9 +9,13 @@ export interface CartTotals {
   mrpTotal: number;
   savings: number;
   discountPercent: number;
+  discountTotal: number;
   gstRate: number;
   gstAmount: number;
+  roundOff: number;
   total: number;
+  couponCode: string | null;
+  couponMessage: string | null;
 }
 
 export const selectCartItems = (state: RootState): CartItem[] =>
@@ -30,17 +34,22 @@ export const selectCartTotals = createSelector(
     );
     const subtotal = summary?.totalPrice ?? calculatedSubtotal;
     const mrpTotal = items.reduce(
-      (sum, item) => sum + (item.mrp ?? item.price) * item.quantity,
+      (sum, item) => sum + (item.originalPrice ?? item.mrp ?? item.price) * item.quantity,
       0,
     );
-    const savings = mrpTotal - subtotal;
+    const calculatedSavings = Math.max(0, mrpTotal - subtotal);
+    const discountTotal = summary?.discountTotal ?? (calculatedSavings > 0 ? calculatedSavings : 0);
+    const savings = discountTotal;
     const discountPercent =
       mrpTotal > 0 ? Math.round((savings / mrpTotal) * 100) : 0;
     const gstRate = summary?.gstRate ?? 18;
     const calculatedGstAmount =
       Math.round((subtotal * gstRate + Number.EPSILON) * 100) / 100;
     const gstAmount = summary?.gstAmount ?? calculatedGstAmount;
-    const total = summary?.grandTotal ?? subtotal + gstAmount;
+    const roundOff = summary?.roundOff ?? 0;
+    const total =
+      summary?.grandTotal ??
+      Math.round((subtotal + gstAmount + roundOff + Number.EPSILON) * 100) / 100;
 
     return {
       itemCount:
@@ -51,9 +60,13 @@ export const selectCartTotals = createSelector(
       mrpTotal,
       savings,
       discountPercent,
+      discountTotal,
       gstRate,
       gstAmount,
+      roundOff,
       total,
+      couponCode: summary?.couponCode ?? null,
+      couponMessage: summary?.couponMessage ?? null,
     };
   },
 );
