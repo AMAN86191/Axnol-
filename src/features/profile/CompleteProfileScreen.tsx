@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   Image,
   KeyboardAvoidingView,
@@ -18,7 +18,6 @@ import {
   Building2,
   Camera,
   Check,
-  CheckCircle2,
   ChevronDown,
   MapPin,
   Phone,
@@ -55,7 +54,7 @@ type CompanyForm = {
   avatar: string;
   avatarFileName: string;
   avatarMime: string;
-};
+};  
 
 type TransportForm = {
   transport_type: 'axnol' | 'own';
@@ -107,22 +106,32 @@ export const CompleteProfileScreen: React.FC = () => {
   const insets = useSafeAreaInsets();
   const dispatch = useAppDispatch();
   const { token, user } = useAppSelector(state => state.auth);
+  const scrollRef = useRef<ScrollView>(null);
   const [step, setStep] = useState<1 | 2>(1);
   const [savingCompany, setSavingCompany] = useState(false);
   const [savingTransport, setSavingTransport] = useState(false);
   const [transportPickerOpen, setTransportPickerOpen] = useState(false);
-  const [companyForm, setCompanyForm] = useState<CompanyForm>(makeCompanyForm(user));
-  const [transportForm, setTransportForm] = useState<TransportForm>(makeTransportForm(user));
+  const [companyForm, setCompanyForm] = useState<CompanyForm>(() => makeCompanyForm(user));
+  const [transportForm, setTransportForm] = useState<TransportForm>(() => makeTransportForm(user));
 
+  const didHydrateRef = useRef(false);
   useEffect(() => {
+    if (didHydrateRef.current || !user) return;
+    didHydrateRef.current = true;
     setCompanyForm(makeCompanyForm(user));
     setTransportForm(makeTransportForm(user));
   }, [user]);
 
-  const setCompanyField = (key: keyof CompanyForm) => (value: string) =>
-    setCompanyForm(prev => ({ ...prev, [key]: value }));
-  const setTransportField = (key: keyof TransportForm) => (value: string) =>
-    setTransportForm(prev => ({ ...prev, [key]: value as any }));
+  const setCompanyField = useCallback(
+    (key: keyof CompanyForm) => (value: string) =>
+      setCompanyForm(prev => ({ ...prev, [key]: value })),
+    [],
+  );
+  const setTransportField = useCallback(
+    (key: keyof TransportForm) => (value: string) =>
+      setTransportForm(prev => ({ ...prev, [key]: value as any })),
+    [],
+  );
 
   const pickImage = async () => {
     try {
@@ -221,6 +230,7 @@ export const CompleteProfileScreen: React.FC = () => {
       await persistUser(nextUser);
       toast.success('Company Details Saved', 'Now complete transport details.');
       setStep(2);
+      scrollRef.current?.scrollTo({y: 0, animated: false});
     } catch (e: any) {
       toast.error('Update Failed', e?.message ?? 'Could not save company details.');
     } finally {
@@ -282,18 +292,29 @@ export const CompleteProfileScreen: React.FC = () => {
 
       <KeyboardAvoidingView
         style={styles.flex}
-        behavior={Platform.OS === 'ios' ? 'padding' : 'height'}>
+        behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+        keyboardVerticalOffset={Platform.OS === 'ios' ? insets.top : 0}>
         <ScrollView
+          ref={scrollRef}
           style={styles.flex}
           contentContainerStyle={[
             styles.scroll,
-            { paddingTop: insets.top + scale(56), paddingBottom: insets.bottom + scale(32) },
+            { paddingTop: insets.top + scale(56), paddingBottom: insets.bottom + scale(140) },
           ]}
           showsVerticalScrollIndicator={false}
-          keyboardShouldPersistTaps="handled">
+          keyboardShouldPersistTaps="handled"
+          keyboardDismissMode={Platform.OS === 'ios' ? 'interactive' : 'on-drag'}
+          automaticallyAdjustKeyboardInsets={Platform.OS === 'ios'}
+          contentInsetAdjustmentBehavior="never">
           <View style={[styles.header, { paddingTop: insets.top + scale(6) }]}>
             {step === 2 ? (
-              <TouchableOpacity style={styles.backBtn} onPress={() => setStep(1)} activeOpacity={0.75}>
+              <TouchableOpacity
+                style={styles.backBtn}
+                onPress={() => {
+                  setStep(1);
+                  scrollRef.current?.scrollTo({y: 0, animated: false});
+                }}
+                activeOpacity={0.75}>
                 <ArrowLeft size={scale(20)} color="#1E293B" />
               </TouchableOpacity>
             ) : (
@@ -466,7 +487,13 @@ export const CompleteProfileScreen: React.FC = () => {
                 )}
 
                 <View style={styles.footerRow}>
-                  <TouchableOpacity style={styles.backStepBtn} onPress={() => setStep(1)} disabled={savingTransport}>
+                  <TouchableOpacity
+                    style={styles.backStepBtn}
+                    onPress={() => {
+                      setStep(1);
+                      scrollRef.current?.scrollTo({y: 0, animated: false});
+                    }}
+                    disabled={savingTransport}>
                     <Text style={styles.backStepText}>Back</Text>
                   </TouchableOpacity>
                   <View style={styles.flexBtn}>

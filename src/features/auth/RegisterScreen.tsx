@@ -108,11 +108,18 @@ export const RegisterScreen: React.FC = () => {
 
   // Start the resend countdown whenever the OTP step opens
   useEffect(() => {
-    if (step !== 3) return;
+    if (step !== 3) {
+      setSeconds(0);
+      return;
+    }
     setSeconds(32);
-    const t = setInterval(() => setSeconds(s => (s > 0 ? s - 1 : 0)), 1000);
-    return () => clearInterval(t);
   }, [step]);
+
+  useEffect(() => {
+    if (step !== 3 || seconds <= 0) return;
+    const t = setTimeout(() => setSeconds(s => (s > 0 ? s - 1 : 0)), 1000);
+    return () => clearTimeout(t);
+  }, [step, seconds]);
 
   // Success-step celebration: medallion pops in, halo ring pings
   const popAnim = useRef(new Animated.Value(0)).current;
@@ -306,8 +313,8 @@ export const RegisterScreen: React.FC = () => {
 
       <KeyboardAvoidingView
         style={styles.flex}
-        behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
-        keyboardVerticalOffset={Platform.OS === 'ios' ? 0 : 0}>
+        behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+        keyboardVerticalOffset={Platform.OS === 'ios' ? insets.top : 0}>
         <ScrollView
           ref={scrollRef}
           style={styles.flex}
@@ -315,12 +322,14 @@ export const RegisterScreen: React.FC = () => {
             styles.scroll,
             {
               paddingTop: insets.top + scale(60),
-              paddingBottom: insets.bottom + scale(40),
+              paddingBottom: insets.bottom + scale(140),
             },
           ]}
           showsVerticalScrollIndicator={false}
           keyboardShouldPersistTaps="handled"
-          automaticallyAdjustKeyboardInsets>
+          keyboardDismissMode="on-drag"
+          automaticallyAdjustKeyboardInsets={Platform.OS === 'ios'}
+          contentInsetAdjustmentBehavior="never">
           {/* Fixed Header */}
           <View style={[styles.header, { paddingTop: insets.top + scale(6) }]}>
             <TouchableOpacity

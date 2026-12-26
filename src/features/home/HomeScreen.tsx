@@ -410,11 +410,7 @@ export const HomeScreen: React.FC = () => {
           }}
         />
 
-        {offers.length > 0 ? (
-          <View style={styles.sectionWrap}>
-            <OffersSection offers={offers} />
-          </View>
-        ) : null}
+        
 
         {/* 3. Industries */}
         <View style={styles.sectionWrap}>
@@ -461,9 +457,14 @@ export const HomeScreen: React.FC = () => {
             onSelect={openCategory}
           />
         </View>
-        <View style={styles.sectionWrap}>
+        {/* <View style={styles.sectionWrap}>
           <AdSlider />
-        </View>
+        </View> */}
+        {offers.length > 0 ? (
+          <View style={[styles.sectionWrap,]}>
+            <OffersSection offers={offers} />
+          </View>
+        ) : null}
         {/* 6. All products grid */}
         <View style={styles.sectionWrap}>
           <AllProductsGrid
